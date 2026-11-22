@@ -11,8 +11,8 @@
   button { border: none; border-radius: 6px; color: #fff; cursor: pointer; font-weight: bold; }
   button:hover { opacity: 0.9; }
   .sq { width: 52px; height: 52px; font-size: 13px; flex-shrink: 0; padding: 2px; line-height: 1.1; word-break: break-word; }
-  #inBtn  { background: #2e7d32; }
-  #outBtn { background: #c62828; }
+  #inBtn  { background: #c62828; }
+  #outBtn { background: #2e7d32; }
   .time { font-size: 14px; color: #333; }
   .info { display: flex; flex-direction: column; gap: 2px; }
   .note { font-size: 13px; color: #8a6d00; font-style: italic; }
@@ -27,6 +27,7 @@
   .clear  { background: #757575; }
   .edit   { background: #ef6c00; }
   .addrem { background: #6a1b9a; }
+  .seatbtn { background: #00838f; }
   .save   { background: #2e7d32; }
   .cancel { background: #9e9e9e; }
   .menu input[type=datetime-local] { font-size: 14px; padding: 6px; border: 1px solid #bbb; border-radius: 6px; }
@@ -47,8 +48,9 @@
   #staffPick button { background: #fff; color: #1565c0; border: 2px solid #1565c0; padding: 7px 12px; font-size: 13px; }
   .hidden { display: none !important; }
   /* ---- seats ---- */
-  #seatRow { margin: 2px 0 6px 2px; font-size: 14px; color: #333; }
-  #seatRow .link { background: none; color: #1565c0; text-decoration: underline; padding: 0 0 0 8px; font-weight: normal; font-size: 13px; }
+  #seatRow { margin: 0 0 6px 2px; font-size: 14px; color: #333; }
+  #seatPrompt { color: #222; font-size: 13px; width: 100%; }
+  #seatRow .link, #inMenu .seatlink { background: none; color: #1565c0; text-decoration: underline; padding: 0 0 0 8px; font-weight: normal; font-size: 13px; }
   #seatMsg { font-size: 12px; color: #c62828; margin-left: 8px; }
   #seatPanel { border: 1px solid #ddd; border-radius: 8px; padding: 8px; margin-top: 6px; background: #fafafa; }
   .seatTools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 12px; color: #555; margin-bottom: 6px; }
@@ -75,6 +77,7 @@
   <span id="inMenu" class="menu">
     <button type="button" class="update" data-key="in">Update</button>
     <button type="button" class="edit" data-key="in">Edit</button>
+    <button type="button" id="seatChange" class="seatbtn">Seat</button>
     <button type="button" id="addRemBtn" class="addrem">Reminders</button>
     <button type="button" class="clear" data-key="in">Clear</button>
   </span>
@@ -105,21 +108,23 @@
   <span id="remindMenu" class="menu"></span>
 </div>
 
-<div id="seatRow" class="hidden">
-  <span>Seat: <b id="seatName">—</b></span>
-  <button type="button" class="link" id="seatBtn">Assign seat</button>
-  <button type="button" class="link hidden" id="seatRelease">Release</button>
+<div id="seatRow">
   <span id="seatMsg"></span>
   <div id="seatPanel" class="hidden">
     <div class="seatTools">
+      <b id="seatPrompt"></b>
       <label><input type="checkbox" id="dspsOnly"> DSPS equipment only</label>
       <span class="legend"><span>🔍↕ magnifier + adjustable</span><span>👁 hi-vis keyboard</span><span style="color:#9e9e9e">gray = taken</span></span>
-      <button type="button" class="link" id="seatClose">Close</button>
     </div>
     <div class="seatGroup">Computers</div>
     <div class="seatGrid" id="gridC"></div>
     <div class="seatGroup">Tables</div>
     <div class="seatGrid" id="gridT"></div>
+    <div class="seatTools" style="margin-top:8px">
+      <button type="button" class="link" id="noSeat">Check in without a seat</button>
+      <button type="button" class="link hidden" id="seatRelease">Release seat</button>
+      <button type="button" class="link" id="seatClose">Close</button>
+    </div>
   </div>
 </div>
 
@@ -151,11 +156,24 @@
 
   function el(id) { return document.getElementById(id); }
 
+  // Reads a widget setting. Parameter names are matched without caring about
+  // capital letters, so "seatApi", "seatAPI" and "seatapi" all work.
   function setting(name) {
+    var tries = [name, name.toLowerCase(), name.toUpperCase(),
+                 name.replace(/[a-z]+$/, function (m) { return m.toUpperCase(); })];
+    for (var i = 0; i < tries.length; i++) {
+      try {
+        var v = JFCustomWidget.getWidgetSetting(tries[i]);
+        if (v !== undefined && v !== null && String(v).trim() !== "") return String(v).trim();
+      } catch (e) {}
+    }
     try {
-      var v = JFCustomWidget.getWidgetSetting(name);
-      return (v === undefined || v === null) ? "" : String(v).trim();
-    } catch (e) { return ""; }
+      var all = JFCustomWidget.getWidgetSettings && JFCustomWidget.getWidgetSettings();
+      if (all) for (var k in all) {
+        if (k.toLowerCase() === name.toLowerCase() && all[k] != null) return String(all[k]).trim();
+      }
+    } catch (e) {}
+    return "";
   }
 
   function loadSettings() {
@@ -243,18 +261,19 @@
   }
 
   /* ---------- What gets saved (what Tables shows) ---------- */
+  // One line, newest first, e.g.
+  //   🔴IN 26C: 11:00 am Nov 22, 2026 (em) • Collect Notes
+  //   🟢 OUT: 12:30 pm Nov 22, 2026 (jm) • IN 26C: 11:00 am Nov 22, 2026 (em) • ✓Collect Notes
+  function inPart() { return cfg.inLabel + (seat ? " " + seat : "") + ": " + times.in; }
+
   function resultText() {
-    var lines = [];
-    if (times.out) lines.push(cfg.outLabel + ": " + times.out);
-    // Completed reminder goes last (third line) and stays with this submission,
-    // even if the form's reminder options change later
-    if (times.in)  lines.push(cfg.inLabel + ": " + times.in);
-    if (seat) lines.push("Seat: " + seat + (seatToken ? " · " + seatToken : ""));
-    if (reminders.length && times.out)
-      lines.push(reminders.map(function (r) { return "✓ " + r; }).join("; "));
-    // Pending reminders are saved so they survive reopening
-    if (reminders.length && times.in && !times.out) lines.push("Reminder: " + reminders.join("; "));
-    return lines.join("\n");   // real line breaks (Tables grid flattens them; full views show separate lines)
+    var parts = [];
+    if (times.out) parts.push("🟢 " + cfg.outLabel + ": " + times.out);
+    if (times.in)  parts.push(times.out ? inPart() : "🔴" + inPart());
+    if (times.in || times.out) {
+      reminders.forEach(function (r) { parts.push(times.out ? "✓" + r : r); });
+    }
+    return parts.join(" • ");
   }
 
   /* ---------- Display ---------- */
@@ -284,6 +303,8 @@
         note.appendChild(line);
       });
     }
+    el("inBtn").textContent = (seat && times.in) ? seat : cfg.inLabel;
+    el("seatChange").style.display = (seatOn() && times.in && !times.out) ? "" : "none";
     renderSeatLine();
     resize();
   }
@@ -341,7 +362,6 @@
       confirmed = [];
       hideAllMenus();
       save();
-      if (!cancelable) afterCheckIn();
     };
     m.appendChild(done);
     var none = document.createElement("button");
@@ -350,7 +370,6 @@
     none.textContent = "None";
     none.onclick = function () {
       reminders = []; confirmed = []; hideAllMenus(); save();
-      if (!cancelable) afterCheckIn();
     };
     m.appendChild(none);
     if (cancelable) {
@@ -397,6 +416,10 @@
   }
 
   /* ---------- Seats ---------- */
+  // The seat chart is how students are checked in when seat tracking is on:
+  // tapping a seat stamps the IN time and holds the seat in one step.
+  var seatMode = "checkin";        // "checkin" (no IN yet) or "change" (move a checked-in student)
+
   function seatOn() { return !!cfg.seatApi; }
 
   function seatList() {
@@ -406,30 +429,27 @@
     return a;
   }
 
-  function newToken() { return Math.random().toString(36).slice(2, 6); }
-
   function seatMsg(t) { el("seatMsg").textContent = t || ""; resize(); }
 
-  function api(action, seatId) {
+  // extra: { newToken: "..." } for retag
+  function api(action, seatId, token, extra) {
     var q = "?action=" + encodeURIComponent(action) +
             "&key=" + encodeURIComponent(cfg.seatKey) +
-            "&token=" + encodeURIComponent(seatToken) +
+            "&token=" + encodeURIComponent(token || "") +
             (seatId ? "&seat=" + encodeURIComponent(seatId) : "") +
+            (extra && extra.newToken ? "&newToken=" + encodeURIComponent(extra.newToken) : "") +
             "&t=" + Date.now();
     return fetch(cfg.seatApi + q).then(function (r) { return r.json(); });
   }
 
   function renderSeatLine() {
-    var on = seatOn() && !!times.in;
-    el("seatRow").classList.toggle("hidden", !on);
-    if (!on) return;
-    var held = seat && !times.out;
-    el("seatName").textContent = seat
-      ? seat + (SEAT_BADGES[seat] ? " " + SEAT_BADGES[seat] : "") + (times.out ? " (released)" : "")
-      : "—";
-    el("seatBtn").textContent = seat ? "Change" : "Assign seat";
-    el("seatBtn").classList.toggle("hidden", !!times.out);
-    el("seatRelease").classList.toggle("hidden", !held);
+    // the seat lives on the IN button; the panel tools depend on the mode
+    var held = seat && times.in && !times.out;
+    el("seatPrompt").textContent = seatMode === "checkin"
+      ? "Tap a seat to check the student in."
+      : "Tap a new seat to move the student.";
+    el("noSeat").classList.toggle("hidden", seatMode !== "checkin");
+    el("seatRelease").classList.toggle("hidden", !(seatMode === "change" && held));
   }
 
   function paintSeats() {
@@ -442,15 +462,15 @@
       var b = document.createElement("button");
       b.type = "button";
       var t = taken[id];
-      var mine = id === seat || (t && t.mine);
+      var mine = (id === seat && !times.out) || (t && t.mine);
       b.className = "seat " + id.slice(-1) + (badge ? " dsps" : "") + (mine ? " mine" : (t ? " taken" : ""));
       b.innerHTML = id + (badge ? '<span class="badge">' + badge + "</span>" : "");
       b.title = badge ? SEAT_INFO[badge] : "";
       if (t && !mine) {
         var since = new Date(t.since);
         b.title = "Taken since " + since.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-      } else {
-        b.onclick = function () { assignSeat(id); };
+      } else if (!mine) {
+        b.onclick = function () { pickSeat(id); };
       }
       el(id.slice(-1) === "C" ? "gridC" : "gridT").appendChild(b);
     });
@@ -458,7 +478,7 @@
   }
 
   function refreshSeats() {
-    return api("list").then(function (r) {
+    return api("list", "", seatToken).then(function (r) {
       if (r.ok) { taken = r.taken || {}; seatMsg(""); }
       else seatMsg("Seat tracker: " + r.error);
       paintSeats();
@@ -468,10 +488,12 @@
     });
   }
 
-  function openSeatPanel() {
+  function openSeatPanel(mode) {
     if (!seatOn() || times.out) return;
-    if (!seatToken) seatToken = newToken();
+    seatMode = mode;
+    hideAllMenus();
     el("seatPanel").classList.remove("hidden");
+    renderSeatLine();
     paintSeats();
     refreshSeats();
     clearInterval(seatTimer);
@@ -484,48 +506,68 @@
     resize();
   }
 
-  function assignSeat(id) {
+  function seatPanelOpen() { return !el("seatPanel").classList.contains("hidden"); }
+
+  // Finish a check-in (with or without a seat), then ask for reminders
+  function finishCheckIn(inStamp, id) {
+    times.in = inStamp;
+    if (id) { seat = id; seatToken = inStamp; }
+    closeSeatPanel();
+    save();
+    if (cfg.reminders.length) showReminderChoices();
+  }
+
+  function pickSeat(id) {
     if (needStaff()) return;
-    if (!seatToken) seatToken = newToken();
-    seatMsg("Saving…");
-    api("assign", id).then(function (r) {
-      if (r.ok) {
-        seat = id;
-        taken = r.taken || {};
-        seatMsg("");
-        closeSeatPanel();
-        save();
-      } else if (r.error === "taken") {
-        taken = r.taken || {};
-        seatMsg(id + " was just taken. Pick another seat.");
-        paintSeats();
-      } else {
-        seatMsg("Seat tracker: " + r.error);
-      }
-    }).catch(function () {
-      // tracker unreachable: still record the seat on this entry
-      seat = id;
-      seatMsg("Saved here, but the seat tracker couldn't be reached, so other desks won't see " + id + " as taken.");
-      closeSeatPanel();
-      save();
-    });
+    if (seatMode === "checkin") {
+      var inStamp = stamp();
+      seatMsg("Checking in…");
+      api("assign", id, inStamp).then(function (r) {
+        if (r.ok) { taken = r.taken || {}; seatMsg(""); finishCheckIn(inStamp, id); }
+        else if (r.error === "taken") { taken = r.taken || {}; seatMsg(id + " was just taken. Pick another seat."); paintSeats(); }
+        else seatMsg("Seat tracker: " + r.error);
+      }).catch(function () {
+        finishCheckIn(inStamp, id);
+        seatMsg("Checked in, but the seat tracker couldn't be reached, so other desks won't see " + id + " as taken.");
+      });
+    } else {
+      var token = seatToken || times.in;
+      seatMsg("Moving…");
+      api("assign", id, token).then(function (r) {
+        if (r.ok) { taken = r.taken || {}; seat = id; seatToken = token; seatMsg(""); closeSeatPanel(); save(); }
+        else if (r.error === "taken") { taken = r.taken || {}; seatMsg(id + " was just taken. Pick another seat."); paintSeats(); }
+        else seatMsg("Seat tracker: " + r.error);
+      }).catch(function () {
+        seat = id; seatToken = token;
+        seatMsg("Moved here, but the seat tracker couldn't be reached.");
+        closeSeatPanel(); save();
+      });
+    }
   }
 
   // keepRecord = true at check-out: the entry still shows which seat was used
   function releaseSeat(keepRecord) {
     if (!seat) return;
-    var id = seat;
-    if (seatOn() && seatToken) api("release", id).catch(function () {});
+    if (seatOn()) api("release", seat, seatToken || times.in).catch(function () {});
     if (!keepRecord) { seat = ""; seatToken = ""; }
     closeSeatPanel();
     save();
   }
 
-  function afterCheckIn() { if (seatOn() && !seat) openSeatPanel(); }
+  // When the IN time changes (Update/Edit), tell the tracker the hold's new tag
+  function retagSeat(newIn) {
+    if (seat && seatOn() && !times.out) {
+      var old = seatToken || times.in;
+      api("retag", seat, old, { newToken: newIn }).catch(function () {});
+      seatToken = newIn;
+    }
+  }
 
-  el("seatBtn").onclick = function () {
-    if (el("seatPanel").classList.contains("hidden")) openSeatPanel(); else closeSeatPanel();
+  el("noSeat").onclick = function () {
+    if (needStaff()) return;
+    finishCheckIn(stamp(), "");
   };
+  el("seatChange").onclick = function () { openSeatPanel("change"); };
   el("seatClose").onclick = closeSeatPanel;
   el("seatRelease").onclick = function () { releaseSeat(false); seatMsg("Seat released."); };
   el("dspsOnly").onchange = paintSeats;
@@ -540,10 +582,13 @@
       return;                                                         // at check-in: must pick first
     }
     if (!times.in) {
+      if (seatOn()) {                                   // seat chart first; tapping a seat checks in
+        if (seatPanelOpen()) closeSeatPanel(); else openSeatPanel("checkin");
+        return;
+      }
       times.in = stamp();
       save();
       if (cfg.reminders.length) showReminderChoices();
-      else afterCheckIn();
     } else if (el("inMenu").classList.contains("show") || el("inEdit").classList.contains("show")) {
       hideAllMenus(); render();
     } else {
@@ -553,6 +598,7 @@
 
   el("outBtn").onclick = function () {
     if (needStaff()) return;
+    if (!times.in && seatPanelOpen()) return;
     if (el("pickMenu").classList.contains("show")) return;
     if (!times.out) {
       if (el("remindMenu").classList.contains("show")) { hideAllMenus(); render(); return; } // cancel
@@ -568,7 +614,9 @@
   document.querySelectorAll(".update").forEach(function (b) {
     b.onclick = function () {
       if (needStaff()) return;
-      times[b.getAttribute("data-key")] = stamp();
+      var k = b.getAttribute("data-key"), ns = stamp();
+      if (k === "in") retagSeat(ns);
+      times[k] = ns;
       hideAllMenus();
       save();
     };
@@ -612,7 +660,11 @@
       var key = b.getAttribute("data-key");
       var v = el(key + "Input").value;           // "2026-11-10T13:09"
       if (needStaff()) return;
-      if (v) times[key] = stamp(new Date(v));
+      if (v) {
+        var ns = stamp(new Date(v));
+        if (key === "in") retagSeat(ns);
+        times[key] = ns;
+      }
       hideAllMenus();
       save();
     };
@@ -644,8 +696,27 @@
     return "";
   }
 
+  function restoreBullets(saved) {
+    var inRe  = new RegExp("^(?:" + esc(cfg.inLabel) + "|IN)(?:\\s+(\\S+))?\\s*:\\s*(.*)$", "i");
+    var outRe = new RegExp("^(?:" + esc(cfg.outLabel) + "|OUT)\\s*:\\s*(.*)$", "i");
+    var pend = [], done = [];
+    saved.split("•").forEach(function (raw) {
+      var seg = raw.replace(/^[\s🔴🟢]+/, "").trim();
+      if (!seg) return;
+      var m;
+      if ((m = seg.match(outRe))) times.out = m[1].trim();
+      else if ((m = seg.match(inRe))) { seat = (m[1] || "").toUpperCase(); times.in = m[2].trim(); seatToken = seat ? times.in : ""; }
+      else if (seg.charAt(0) === "✓") done.push(seg.slice(1).trim());
+      else pend.push(seg);
+    });
+    reminders = done.length ? done : pend;
+    confirmed = [];
+    save();
+  }
+
   function restore(saved) {
     if (!saved || typeof saved !== "string") return;
+    if (saved.indexOf("•") > -1) return restoreBullets(saved);
     saved = saved.replace(/<br\s*\/?>/gi, "\n");   // treat HTML line breaks as new lines
     times.in  = grab(saved, [cfg.inLabel, "In"]);
     times.out = grab(saved, [cfg.outLabel, "Out"]);
