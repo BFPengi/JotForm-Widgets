@@ -137,7 +137,8 @@
     reminders: [],         // empty = reminder feature off
     staff: [],             // empty = staff initials feature off
     seatApi: "",           // Google Apps Script web app URL; empty = seat feature off
-    seatKey: ""
+    seatKey: "",
+    autoSeat: false        // open the seat chart as soon as an un-checked-in entry loads
   };
 
   /* ---------- TPC seats ---------- */
@@ -186,6 +187,7 @@
       .filter(function (s) { return s && s.toLowerCase() !== "none"; });
     cfg.seatApi = setting("seatApi");
     cfg.seatKey = setting("seatKey");
+    cfg.autoSeat = /^(yes|y|true|on|1)$/i.test(setting("autoSeat"));
     cfg.staff = setting("staff")
       .split(/[\n,]/)
       .map(function (s) { return s.trim(); })
@@ -563,6 +565,13 @@
     }
   }
 
+  // Tapping anywhere in the field (not on a button) before check-in opens the chart
+  document.body.addEventListener("click", function (e) {
+    if (!seatOn() || times.in || seatPanelOpen()) return;
+    if (e.target.closest && e.target.closest("button, input, label, a")) return;
+    openSeatPanel("checkin");
+  });
+
   el("noSeat").onclick = function () {
     if (needStaff()) return;
     finishCheckIn(stamp(), "");
@@ -716,7 +725,7 @@
 
   function restore(saved) {
     if (!saved || typeof saved !== "string") return;
-    if (saved.indexOf("•") > -1) return restoreBullets(saved);
+    if (saved.indexOf("•") > -1 || /^\s*(🔴|🟢)/.test(saved)) return restoreBullets(saved);
     saved = saved.replace(/<br\s*\/?>/gi, "\n");   // treat HTML line breaks as new lines
     times.in  = grab(saved, [cfg.inLabel, "In"]);
     times.out = grab(saved, [cfg.outLabel, "Out"]);
@@ -749,6 +758,7 @@
     renderStaff();
     restore(data && data.value);
     render();
+    if (cfg.autoSeat && seatOn() && !times.in) openSeatPanel("checkin");
 
     JFCustomWidget.subscribe("submit", function () {
       JFCustomWidget.sendSubmit({
