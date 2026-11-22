@@ -1,0 +1,691 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>In / Out Time Stamp</title>
+<script src="https://js.jotform.com/JotFormCustomWidget.min.js"></script>
+<style>
+  body { font-family: Arial, sans-serif; margin: 0; padding: 4px; background: transparent; }
+  .row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 8px; min-height: 52px; }
+  button { border: none; border-radius: 6px; color: #fff; cursor: pointer; font-weight: bold; }
+  button:hover { opacity: 0.9; }
+  .sq { width: 52px; height: 52px; font-size: 13px; flex-shrink: 0; padding: 2px; line-height: 1.1; word-break: break-word; }
+  #inBtn  { background: #2e7d32; }
+  #outBtn { background: #c62828; }
+  .time { font-size: 14px; color: #333; }
+  .info { display: flex; flex-direction: column; gap: 2px; }
+  .note { font-size: 13px; color: #8a6d00; font-style: italic; }
+  .note:empty { display: none; }
+  .check { color: #1b7a3a; font-style: normal; font-weight: bold; margin-right: 4px; }
+  .menu { display: none; flex-wrap: wrap; gap: 6px; flex: 1; }
+  .menu.show { display: flex; }
+  .menu button { padding: 8px 12px; font-size: 13px; white-space: nowrap; }
+  /* Reminder choices and the reminder alert always sit on their own line under the button */
+  #pickMenu, #remindMenu { flex: 0 0 100%; }
+  .update { background: #1565c0; }
+  .clear  { background: #757575; }
+  .edit   { background: #ef6c00; }
+  .addrem { background: #6a1b9a; }
+  .save   { background: #2e7d32; }
+  .cancel { background: #9e9e9e; }
+  .menu input[type=datetime-local] { font-size: 14px; padding: 6px; border: 1px solid #bbb; border-radius: 6px; }
+  .choice { background: #fff; color: #6a1b9a; border: 2px solid #6a1b9a; }
+  .choice.on { background: #6a1b9a; color: #fff; }
+  .choice.on::before { content: "✓ "; }
+  .done   { background: #2e7d32; }
+  .remind.ok { background: #c8e6c9; color: #1b5e20; cursor: default; }
+  .note .item { display: block; }
+  .none   { background: #9e9e9e; }
+  .remind { background: #f9a825; color: #222; text-align: left; white-space: normal !important; }
+  .prompt { font-size: 12px; color: #555; width: 100%; }
+  #staffBar { font-size: 12px; color: #555; margin: 0 0 6px 2px; }
+  #staffBar b { color: #222; }
+  #staffBar .link { background: none; color: #1565c0; text-decoration: underline; padding: 0; font-weight: normal; font-size: 12px; }
+  #staffPick { display: none; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
+  #staffPick.show { display: flex; }
+  #staffPick button { background: #fff; color: #1565c0; border: 2px solid #1565c0; padding: 7px 12px; font-size: 13px; }
+  .hidden { display: none !important; }
+  /* ---- seats ---- */
+  #seatRow { margin: 2px 0 6px 2px; font-size: 14px; color: #333; }
+  #seatRow .link { background: none; color: #1565c0; text-decoration: underline; padding: 0 0 0 8px; font-weight: normal; font-size: 13px; }
+  #seatMsg { font-size: 12px; color: #c62828; margin-left: 8px; }
+  #seatPanel { border: 1px solid #ddd; border-radius: 8px; padding: 8px; margin-top: 6px; background: #fafafa; }
+  .seatTools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 12px; color: #555; margin-bottom: 6px; }
+  .seatTools label { cursor: pointer; }
+  .seatGroup { font-size: 12px; font-weight: bold; color: #555; margin: 8px 0 4px; }
+  .seatGrid { display: flex; flex-wrap: wrap; gap: 4px; }
+  .seat { width: 50px; height: 36px; padding: 0; font-size: 13px; background: #fff; color: #222; border: 1.5px solid #9e9e9e; line-height: 1; }
+  .seat.T { border-radius: 18px; }
+  .seat.dsps { border-color: #6a1b9a; color: #6a1b9a; }
+  .seat .badge { display: block; font-size: 10px; font-weight: normal; }
+  .seat.taken { background: #e0e0e0; color: #9e9e9e; border-color: #e0e0e0; cursor: not-allowed; text-decoration: line-through; }
+  .seat.mine { background: #1565c0; color: #fff; border-color: #1565c0; }
+  .legend span { margin-right: 10px; }
+</style>
+</head>
+<body>
+
+<div id="staffBar" class="hidden">At desk: <b id="staffName"></b> <button type="button" class="link" id="staffChange">change</button></div>
+<div id="staffPick"></div>
+
+<div class="row">
+  <button id="inBtn" class="sq" type="button">IN</button>
+  <span id="inTime" class="time"></span>
+  <span id="inMenu" class="menu">
+    <button type="button" class="update" data-key="in">Update</button>
+    <button type="button" class="edit" data-key="in">Edit</button>
+    <button type="button" id="addRemBtn" class="addrem">Reminders</button>
+    <button type="button" class="clear" data-key="in">Clear</button>
+  </span>
+  <span id="inEdit" class="menu">
+    <input type="datetime-local" id="inInput">
+    <button type="button" class="save" data-key="in">Save</button>
+    <button type="button" class="cancel" data-key="in">Cancel</button>
+  </span>
+  <span id="pickMenu" class="menu"></span>
+</div>
+
+<div class="row">
+  <button id="outBtn" class="sq" type="button">OUT</button>
+  <span id="outInfo" class="info">
+    <span id="outTime" class="time"></span>
+    <span id="outNote" class="note"></span>
+  </span>
+  <span id="outMenu" class="menu">
+    <button type="button" class="update" data-key="out">Update</button>
+    <button type="button" class="edit" data-key="out">Edit</button>
+    <button type="button" class="clear" data-key="out">Clear</button>
+  </span>
+  <span id="outEdit" class="menu">
+    <input type="datetime-local" id="outInput">
+    <button type="button" class="save" data-key="out">Save</button>
+    <button type="button" class="cancel" data-key="out">Cancel</button>
+  </span>
+  <span id="remindMenu" class="menu"></span>
+</div>
+
+<div id="seatRow" class="hidden">
+  <span>Seat: <b id="seatName">—</b></span>
+  <button type="button" class="link" id="seatBtn">Assign seat</button>
+  <button type="button" class="link hidden" id="seatRelease">Release</button>
+  <span id="seatMsg"></span>
+  <div id="seatPanel" class="hidden">
+    <div class="seatTools">
+      <label><input type="checkbox" id="dspsOnly"> DSPS equipment only</label>
+      <span class="legend"><span>🔍↕ magnifier + adjustable</span><span>👁 hi-vis keyboard</span><span style="color:#9e9e9e">gray = taken</span></span>
+      <button type="button" class="link" id="seatClose">Close</button>
+    </div>
+    <div class="seatGroup">Computers</div>
+    <div class="seatGrid" id="gridC"></div>
+    <div class="seatGroup">Tables</div>
+    <div class="seatGrid" id="gridT"></div>
+  </div>
+</div>
+
+<script>
+  /* ---------- Settings (filled in from Jotform widget settings) ---------- */
+  var cfg = {
+    inLabel:  "IN",
+    outLabel: "OUT",
+    format:   "h:mm a MMM d, yyyy",
+    reminders: [],         // empty = reminder feature off
+    staff: [],             // empty = staff initials feature off
+    seatApi: "",           // Google Apps Script web app URL; empty = seat feature off
+    seatKey: ""
+  };
+
+  /* ---------- TPC seats ---------- */
+  var SEATS_C = 59, SEATS_T = 12;
+  var SEAT_BADGES = {            // DSPS equipment
+    "1C": "🔍↕", "6C": "🔍↕", "7C": "🔍↕", "12C": "🔍↕", "13C": "🔍↕",
+    "4C": "👁"
+  };
+  var SEAT_INFO = { "🔍↕": "Digital magnifier + height adjustable", "👁": "High-visibility keyboard" };
+  var seat = "", seatToken = "", taken = {}, seatTimer = null;
+  var staff = "";          // who is at the desk on this device
+
+  var times = { in: "", out: "" };
+  var reminders = [];       // chosen reminders (empty = none)
+  var confirmed = [];       // reminders tapped off during this check-out
+
+  function el(id) { return document.getElementById(id); }
+
+  function setting(name) {
+    try {
+      var v = JFCustomWidget.getWidgetSetting(name);
+      return (v === undefined || v === null) ? "" : String(v).trim();
+    } catch (e) { return ""; }
+  }
+
+  function loadSettings() {
+    cfg.inLabel  = setting("inLabel")  || cfg.inLabel;
+    cfg.outLabel = setting("outLabel") || cfg.outLabel;
+    cfg.format   = setting("dateFormat") || cfg.format;
+    cfg.reminders = setting("reminders")
+      .split(/[\n,]/)
+      .map(function (s) { return s.trim(); })
+      .filter(function (s) { return s && s.toLowerCase() !== "none"; });
+    cfg.seatApi = setting("seatApi");
+    cfg.seatKey = setting("seatKey");
+    cfg.staff = setting("staff")
+      .split(/[\n,]/)
+      .map(function (s) { return s.trim(); })
+      .filter(Boolean);
+    try { staff = localStorage.getItem("tpcStaff") || ""; } catch (e) { staff = ""; }
+    if (cfg.staff.indexOf(staff) < 0) staff = "";
+    el("addRemBtn").style.display = cfg.reminders.length ? "" : "none";
+    el("inBtn").textContent  = cfg.inLabel;
+    el("outBtn").textContent = cfg.outLabel;
+  }
+
+  /* ---------- Date/time formatting ----------
+     Tokens: yyyy yy | MMMM MMM MM M | dd d | EEEE EEE | HH H hh h | mm | ss | a (am/pm) A (AM/PM)
+     Put plain words in [brackets] so they aren't treated as codes, e.g. "MMM d [at] h:mm a" */
+  function formatDate(d, fmt) {
+    var months = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+    var days = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
+    var H = d.getHours(), h = H % 12 || 12;
+    function p(n) { return ("0" + n).slice(-2); }
+    var map = {
+      yyyy: d.getFullYear(), yy: String(d.getFullYear()).slice(-2),
+      MMMM: months[d.getMonth()], MMM: months[d.getMonth()].slice(0, 3),
+      MM: p(d.getMonth() + 1), M: d.getMonth() + 1,
+      dd: p(d.getDate()), d: d.getDate(),
+      EEEE: days[d.getDay()], EEE: days[d.getDay()].slice(0, 3),
+      HH: p(H), H: H, hh: p(h), h: h,
+      mm: p(d.getMinutes()), ss: p(d.getSeconds()),
+      a: H >= 12 ? "pm" : "am", A: H >= 12 ? "PM" : "AM"
+    };
+    return fmt.replace(/\[([^\]]*)\]|yyyy|yy|MMMM|MMM|MM|M|EEEE|EEE|dd|d|HH|H|hh|h|mm|ss|a|A/g,
+      function (tok, literal) { return literal !== undefined ? literal : map[tok]; });
+  }
+
+  function now() { return formatDate(new Date(), cfg.format); }
+
+  /* ---------- Staff initials ---------- */
+  // A time stamp, plus the staff initials when the staff setting is used: "1:05 pm Nov 21, 2026 (JM)"
+  function stamp(date) {
+    var t = formatDate(date || new Date(), cfg.format);
+    return (cfg.staff.length && staff) ? t + " (" + staff + ")" : t;
+  }
+
+  function renderStaff() {
+    var on = cfg.staff.length > 0;
+    el("staffBar").classList.toggle("hidden", !on || !staff);
+    el("staffName").textContent = staff;
+  }
+
+  function showStaffPicker() {
+    var m = el("staffPick");
+    m.innerHTML = '<span class="prompt">Who\'s at the desk? (remembered on this device)</span>';
+    cfg.staff.forEach(function (name) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.textContent = name;
+      b.onclick = function () {
+        staff = name;
+        try { localStorage.setItem("tpcStaff", name); } catch (e) {}
+        m.classList.remove("show");
+        renderStaff();
+        resize();
+      };
+      m.appendChild(b);
+    });
+    m.classList.add("show");
+    resize();
+  }
+
+  // Returns true (and asks) when initials are required but nobody is selected yet
+  function needStaff() {
+    if (cfg.staff.length && !staff) { showStaffPicker(); return true; }
+    return false;
+  }
+
+  /* ---------- What gets saved (what Tables shows) ---------- */
+  function resultText() {
+    var lines = [];
+    if (times.out) lines.push(cfg.outLabel + ": " + times.out);
+    // Completed reminder goes last (third line) and stays with this submission,
+    // even if the form's reminder options change later
+    if (times.in)  lines.push(cfg.inLabel + ": " + times.in);
+    if (seat) lines.push("Seat: " + seat + (seatToken ? " · " + seatToken : ""));
+    if (reminders.length && times.out)
+      lines.push(reminders.map(function (r) { return "✓ " + r; }).join("; "));
+    // Pending reminders are saved so they survive reopening
+    if (reminders.length && times.in && !times.out) lines.push("Reminder: " + reminders.join("; "));
+    return lines.join("\n");   // real line breaks (Tables grid flattens them; full views show separate lines)
+  }
+
+  /* ---------- Display ---------- */
+  function hideAllMenus() {
+    ["inMenu", "outMenu", "pickMenu", "remindMenu", "inEdit", "outEdit"].forEach(function (id) { el(id).classList.remove("show"); });
+    el("inTime").style.display = "";
+    el("outInfo").style.display = "";
+  }
+
+  function render() {
+    el("inTime").textContent  = times.in;
+    el("outTime").textContent = times.out;
+    // OUT row note: pending reminder before check-out, checked-off reminder after
+    var note = el("outNote");
+    note.textContent = "";
+    if (reminders.length && times.in && !times.out) {
+      note.textContent = reminders.join(" · ");
+    } else if (reminders.length && times.out) {
+      reminders.forEach(function (r) {
+        var line = document.createElement("span");
+        line.className = "item";
+        var c = document.createElement("span");
+        c.className = "check";
+        c.textContent = "✓";
+        line.appendChild(c);
+        line.appendChild(document.createTextNode(r));
+        note.appendChild(line);
+      });
+    }
+    renderSeatLine();
+    resize();
+  }
+
+  function resize() {
+    if (window.JFCustomWidget) {
+      JFCustomWidget.requestFrameResize({ height: document.body.scrollHeight + 8 });
+    }
+  }
+
+  function save() {
+    render();
+    if (window.JFCustomWidget) JFCustomWidget.sendData({ value: resultText() });
+  }
+
+  function showMenu(id, hideTimeId) {
+    hideAllMenus();
+    if (hideTimeId) el(hideTimeId).style.display = "none";
+    el(id).classList.add("show");
+    resize();
+  }
+
+  /* ---------- Reminder choice (after IN): pick any number ---------- */
+  var pickCancelable = false;   // true when opened later from the IN menu
+
+  function showReminderChoices(cancelable) {
+    pickCancelable = !!cancelable;
+    var picked = reminders.slice();
+    var m = el("pickMenu");
+    m.innerHTML = '<span class="prompt">' +
+      (cancelable ? "Check-out reminders (tap all that apply):" : "Check-out reminders? Tap all that apply, then Done.") +
+      '</span>';
+    // include any saved reminder that is no longer in the form's list, so it isn't lost
+    var options = cfg.reminders.slice();
+    picked.forEach(function (r) { if (options.indexOf(r) < 0) options.push(r); });
+    options.forEach(function (opt) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "choice" + (picked.indexOf(opt) > -1 ? " on" : "");
+      b.textContent = opt;
+      b.onclick = function () {
+        var i = picked.indexOf(opt);
+        if (i > -1) picked.splice(i, 1); else picked.push(opt);
+        b.classList.toggle("on", i < 0);
+      };
+      m.appendChild(b);
+    });
+    var done = document.createElement("button");
+    done.type = "button";
+    done.className = "done";
+    done.textContent = "Done";
+    done.onclick = function () {
+      // keep the form's order
+      reminders = options.filter(function (o) { return picked.indexOf(o) > -1; });
+      confirmed = [];
+      hideAllMenus();
+      save();
+      if (!cancelable) afterCheckIn();
+    };
+    m.appendChild(done);
+    var none = document.createElement("button");
+    none.type = "button";
+    none.className = "none";
+    none.textContent = "None";
+    none.onclick = function () {
+      reminders = []; confirmed = []; hideAllMenus(); save();
+      if (!cancelable) afterCheckIn();
+    };
+    m.appendChild(none);
+    if (cancelable) {
+      var c = document.createElement("button");
+      c.type = "button";
+      c.className = "cancel";
+      c.textContent = "Cancel";
+      c.onclick = function () { hideAllMenus(); render(); };
+      m.appendChild(c);
+    }
+    showMenu("pickMenu");
+  }
+
+  // Add or change reminders after checking in (IN menu > Reminders)
+  el("addRemBtn").onclick = function () { showReminderChoices(true); };
+
+  /* ---------- Reminder confirm (at OUT): tap off each one ---------- */
+  function showReminderConfirm() {
+    var m = el("remindMenu");
+    m.innerHTML = "";
+    reminders.forEach(function (r) {
+      var b = document.createElement("button");
+      b.type = "button";
+      var ok = confirmed.indexOf(r) > -1;
+      b.className = "remind" + (ok ? " ok" : "");
+      b.textContent = ok ? "✓ " + r : "⚠ " + r + " — tap when done";
+      b.onclick = function () {
+        if (confirmed.indexOf(r) > -1) return;
+        confirmed.push(r);
+        // check out only after every reminder is tapped off
+        if (reminders.every(function (x) { return confirmed.indexOf(x) > -1; })) {
+          times.out = stamp();
+          hideAllMenus();
+          save();
+          releaseSeat(true);
+        } else {
+          showReminderConfirm();
+        }
+      };
+      m.appendChild(b);
+    });
+    el("outNote").textContent = "";
+    showMenu("remindMenu", "outInfo");
+  }
+
+  /* ---------- Seats ---------- */
+  function seatOn() { return !!cfg.seatApi; }
+
+  function seatList() {
+    var a = [];
+    for (var i = 1; i <= SEATS_C; i++) a.push(i + "C");
+    for (var j = 1; j <= SEATS_T; j++) a.push(j + "T");
+    return a;
+  }
+
+  function newToken() { return Math.random().toString(36).slice(2, 6); }
+
+  function seatMsg(t) { el("seatMsg").textContent = t || ""; resize(); }
+
+  function api(action, seatId) {
+    var q = "?action=" + encodeURIComponent(action) +
+            "&key=" + encodeURIComponent(cfg.seatKey) +
+            "&token=" + encodeURIComponent(seatToken) +
+            (seatId ? "&seat=" + encodeURIComponent(seatId) : "") +
+            "&t=" + Date.now();
+    return fetch(cfg.seatApi + q).then(function (r) { return r.json(); });
+  }
+
+  function renderSeatLine() {
+    var on = seatOn() && !!times.in;
+    el("seatRow").classList.toggle("hidden", !on);
+    if (!on) return;
+    var held = seat && !times.out;
+    el("seatName").textContent = seat
+      ? seat + (SEAT_BADGES[seat] ? " " + SEAT_BADGES[seat] : "") + (times.out ? " (released)" : "")
+      : "—";
+    el("seatBtn").textContent = seat ? "Change" : "Assign seat";
+    el("seatBtn").classList.toggle("hidden", !!times.out);
+    el("seatRelease").classList.toggle("hidden", !held);
+  }
+
+  function paintSeats() {
+    var dspsOnly = el("dspsOnly").checked;
+    el("gridC").innerHTML = "";
+    el("gridT").innerHTML = "";
+    seatList().forEach(function (id) {
+      var badge = SEAT_BADGES[id];
+      if (dspsOnly && !badge) return;
+      var b = document.createElement("button");
+      b.type = "button";
+      var t = taken[id];
+      var mine = id === seat || (t && t.mine);
+      b.className = "seat " + id.slice(-1) + (badge ? " dsps" : "") + (mine ? " mine" : (t ? " taken" : ""));
+      b.innerHTML = id + (badge ? '<span class="badge">' + badge + "</span>" : "");
+      b.title = badge ? SEAT_INFO[badge] : "";
+      if (t && !mine) {
+        var since = new Date(t.since);
+        b.title = "Taken since " + since.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+      } else {
+        b.onclick = function () { assignSeat(id); };
+      }
+      el(id.slice(-1) === "C" ? "gridC" : "gridT").appendChild(b);
+    });
+    resize();
+  }
+
+  function refreshSeats() {
+    return api("list").then(function (r) {
+      if (r.ok) { taken = r.taken || {}; seatMsg(""); }
+      else seatMsg("Seat tracker: " + r.error);
+      paintSeats();
+    }).catch(function () {
+      seatMsg("Can't reach the seat tracker. Taken seats may not show.");
+      paintSeats();
+    });
+  }
+
+  function openSeatPanel() {
+    if (!seatOn() || times.out) return;
+    if (!seatToken) seatToken = newToken();
+    el("seatPanel").classList.remove("hidden");
+    paintSeats();
+    refreshSeats();
+    clearInterval(seatTimer);
+    seatTimer = setInterval(refreshSeats, 20000);   // keep taken seats current while open
+  }
+
+  function closeSeatPanel() {
+    el("seatPanel").classList.add("hidden");
+    clearInterval(seatTimer);
+    resize();
+  }
+
+  function assignSeat(id) {
+    if (needStaff()) return;
+    if (!seatToken) seatToken = newToken();
+    seatMsg("Saving…");
+    api("assign", id).then(function (r) {
+      if (r.ok) {
+        seat = id;
+        taken = r.taken || {};
+        seatMsg("");
+        closeSeatPanel();
+        save();
+      } else if (r.error === "taken") {
+        taken = r.taken || {};
+        seatMsg(id + " was just taken. Pick another seat.");
+        paintSeats();
+      } else {
+        seatMsg("Seat tracker: " + r.error);
+      }
+    }).catch(function () {
+      // tracker unreachable: still record the seat on this entry
+      seat = id;
+      seatMsg("Saved here, but the seat tracker couldn't be reached, so other desks won't see " + id + " as taken.");
+      closeSeatPanel();
+      save();
+    });
+  }
+
+  // keepRecord = true at check-out: the entry still shows which seat was used
+  function releaseSeat(keepRecord) {
+    if (!seat) return;
+    var id = seat;
+    if (seatOn() && seatToken) api("release", id).catch(function () {});
+    if (!keepRecord) { seat = ""; seatToken = ""; }
+    closeSeatPanel();
+    save();
+  }
+
+  function afterCheckIn() { if (seatOn() && !seat) openSeatPanel(); }
+
+  el("seatBtn").onclick = function () {
+    if (el("seatPanel").classList.contains("hidden")) openSeatPanel(); else closeSeatPanel();
+  };
+  el("seatClose").onclick = closeSeatPanel;
+  el("seatRelease").onclick = function () { releaseSeat(false); seatMsg("Seat released."); };
+  el("dspsOnly").onchange = paintSeats;
+
+  /* ---------- Button taps ---------- */
+  el("staffChange").onclick = function () { showStaffPicker(); };
+
+  el("inBtn").onclick = function () {
+    if (needStaff()) return;
+    if (el("pickMenu").classList.contains("show")) {
+      if (pickCancelable) { hideAllMenus(); render(); }               // late add: tap IN to cancel
+      return;                                                         // at check-in: must pick first
+    }
+    if (!times.in) {
+      times.in = stamp();
+      save();
+      if (cfg.reminders.length) showReminderChoices();
+      else afterCheckIn();
+    } else if (el("inMenu").classList.contains("show") || el("inEdit").classList.contains("show")) {
+      hideAllMenus(); render();
+    } else {
+      showMenu("inMenu", "inTime");
+    }
+  };
+
+  el("outBtn").onclick = function () {
+    if (needStaff()) return;
+    if (el("pickMenu").classList.contains("show")) return;
+    if (!times.out) {
+      if (el("remindMenu").classList.contains("show")) { hideAllMenus(); render(); return; } // cancel
+      if (reminders.length) { showReminderConfirm(); }
+      else { times.out = stamp(); save(); releaseSeat(true); }
+    } else if (el("outMenu").classList.contains("show") || el("outEdit").classList.contains("show")) {
+      hideAllMenus(); render();
+    } else {
+      showMenu("outMenu", "outInfo");
+    }
+  };
+
+  document.querySelectorAll(".update").forEach(function (b) {
+    b.onclick = function () {
+      if (needStaff()) return;
+      times[b.getAttribute("data-key")] = stamp();
+      hideAllMenus();
+      save();
+    };
+  });
+  /* ---------- Manual edit ---------- */
+  // Turn a shown time like "1:09 pm Nov 10, 2026" back into a date for the picker
+  function parseShown(text) {
+    var months = ["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"];
+    var t = (text || "").match(/(\d{1,2}):(\d{2})(?::\d{2})?\s*([ap])\.?m/i);
+    var d = (text || "").match(/([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2}),?\s+(\d{4})/);
+    if (!d) {
+      var n = (text || "").match(/(\d{1,2})\/(\d{1,2})\/(\d{2,4})/);
+      if (n) d = [null, months[+n[1] - 1], n[2], n[3].length === 2 ? "20" + n[3] : n[3]];
+    }
+    if (!d) return new Date();
+    var mi = months.indexOf(String(d[1]).toLowerCase().slice(0, 3));
+    if (mi < 0) return new Date();
+    var h = 0, m = 0;
+    if (t) {
+      h = (+t[1]) % 12 + (t[3].toLowerCase() === "p" ? 12 : 0);
+      m = +t[2];
+    }
+    return new Date(+d[3], mi, +d[2], h, m);
+  }
+
+  function toPickerValue(d) {
+    function p(n) { return ("0" + n).slice(-2); }
+    return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) +
+           "T" + p(d.getHours()) + ":" + p(d.getMinutes());
+  }
+
+  document.querySelectorAll(".edit").forEach(function (b) {
+    b.onclick = function () {
+      var key = b.getAttribute("data-key");
+      el(key + "Input").value = toPickerValue(parseShown(times[key]));
+      showMenu(key + "Edit", key === "in" ? "inTime" : "outInfo");
+    };
+  });
+  document.querySelectorAll(".save").forEach(function (b) {
+    b.onclick = function () {
+      var key = b.getAttribute("data-key");
+      var v = el(key + "Input").value;           // "2026-11-10T13:09"
+      if (needStaff()) return;
+      if (v) times[key] = stamp(new Date(v));
+      hideAllMenus();
+      save();
+    };
+  });
+  document.querySelectorAll(".cancel").forEach(function (b) {
+    b.onclick = function () { hideAllMenus(); render(); };
+  });
+
+  document.querySelectorAll(".clear").forEach(function (b) {
+    b.onclick = function () {
+      var key = b.getAttribute("data-key");
+      times[key] = "";
+      if (key === "in") { reminders = []; releaseSeat(false); }  // clearing IN also clears reminders and seat
+      confirmed = [];
+      hideAllMenus();
+      save();
+    };
+  });
+
+  /* ---------- Restore saved values when a submission is reopened ---------- */
+  function esc(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
+
+  function grab(saved, labels) {
+    for (var i = 0; i < labels.length; i++) {
+      var re = new RegExp("(?:^|\\n|\\|\\s*)" + esc(labels[i]) + ":\\s*([^|\\n\\r]*)");
+      var m = saved.match(re);
+      if (m) { var v = m[1].trim(); return v === "—" ? "" : v; }
+    }
+    return "";
+  }
+
+  function restore(saved) {
+    if (!saved || typeof saved !== "string") return;
+    saved = saved.replace(/<br\s*\/?>/gi, "\n");   // treat HTML line breaks as new lines
+    times.in  = grab(saved, [cfg.inLabel, "In"]);
+    times.out = grab(saved, [cfg.outLabel, "Out"]);
+    // completed: "✓ A; ✓ B" (one or more ✓ lines); pending: "Reminder: A; B"
+    var doneList = [];
+    saved.split(/\n|\|/).forEach(function (line) {
+      line = line.trim();
+      if (line.charAt(0) === "✓") {
+        line.split(";").forEach(function (part) {
+          var r = part.replace(/^\s*✓\s*/, "").trim();
+          if (r) doneList.push(r);
+        });
+      }
+    });
+    var seatText = grab(saved, ["Seat"]);
+    if (seatText) {
+      var sp = seatText.split("·");
+      seat = sp[0].trim().toUpperCase();
+      seatToken = sp[1] ? sp[1].trim() : "";
+    }
+    var pending = grab(saved, ["Reminder"]);
+    reminders = doneList.length ? doneList
+              : (pending ? pending.split(";").map(function (r) { return r.trim(); }).filter(Boolean) : []);
+    confirmed = [];
+    save();
+  }
+
+  JFCustomWidget.subscribe("ready", function (data) {
+    loadSettings();
+    renderStaff();
+    restore(data && data.value);
+    render();
+
+    JFCustomWidget.subscribe("submit", function () {
+      JFCustomWidget.sendSubmit({
+        valid: !!(times.in || times.out),
+        value: resultText()
+      });
+    });
+  });
+</script>
+</body>
+</html>
