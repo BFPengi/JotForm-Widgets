@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Exam Materials & Notes</title>
+<script src="https://js.jotform.com/JotFormCustomWidget.min.js"></script>
+<style>
+  :root { --red: #B31F3D; --tint: #F0F8FC; --green: #0d953b; --line: #E4E7EC; }
+  * { box-sizing: border-box; }
+  body { font-family: Arial, sans-serif; margin: 0; padding: 4px; background: transparent; color: #000; font-size: 14px; }
+  .card { border: 1px solid var(--line); border-left: 4px solid var(--red); background: #fff; padding: 12px 14px; margin-bottom: 12px; }
+  h3 { margin: 0 0 4px; font-size: 15px; color: var(--red); text-transform: uppercase; letter-spacing: .3px; }
+  .hint { font-size: 12px; color: #555; margin: 0 0 10px; }
+  .label { font-size: 12px; font-weight: bold; color: #333; margin: 10px 0 6px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip {
+    border: 1.5px solid #c9ccd3; background: #fff; color: #222; border-radius: 18px;
+    padding: 7px 13px; font-size: 13px; cursor: pointer; user-select: none; font-family: inherit;
+  }
+  .chip:hover { border-color: var(--red); }
+  .chip.on { background: var(--red); border-color: var(--red); color: #fff; font-weight: bold; }
+  .chip.on::before { content: "✓ "; }
+  .chip.radio.on::before { content: ""; }
+  .default { background: var(--tint); border-left: 4px solid var(--green); padding: 8px 10px; font-size: 13px; margin-top: 8px; }
+  .default b { color: var(--green); }
+  input[type=text], input[type=number] {
+    font-family: inherit; font-size: 14px; padding: 7px 9px; border: 1.5px solid #c9ccd3; border-radius: 6px;
+  }
+  input[type=text] { width: 100%; }
+  input[type=number] { width: 80px; margin-left: 6px; }
+  .hidden { display: none !important; }
+  .summary { background: var(--tint); border: 1px solid var(--line); padding: 10px 12px; font-size: 13px; white-space: pre-line; }
+  .summary-title { font-size: 12px; font-weight: bold; color: var(--red); margin-bottom: 4px; text-transform: uppercase; }
+  .warn { color: var(--red); font-size: 12px; font-weight: bold; margin-top: 8px; }
+  .link { background: none; border: none; color: var(--red); text-decoration: underline; cursor: pointer; font-size: 13px; padding: 0; margin-top: 8px; font-family: inherit; }
+</style>
+</head>
+<body>
+
+<!-- ============ PAPER NOTES ============ -->
+<div class="card">
+  <h3>Paper Notes</h3>
+  <p class="hint">Are students allowed to use paper notes?</p>
+  <div class="chips" data-group="notesOn">
+    <button type="button" class="chip radio" data-val="collect">Yes: Collect &amp; Attach</button>
+    <button type="button" class="chip radio" data-val="keep">Yes: Not Collected</button>
+    <button type="button" class="chip radio" data-val="no">No notes</button>
+  </div>
+
+  <div id="notesBox" class="hidden">
+    <div id="notesStandard" class="default">
+      <b>✓ Standard notes:</b> one letter sheet (8.5 × 11), double-sided, any content, no approval needed.
+      <br><button type="button" class="link" id="customizeBtn">Change these rules</button>
+    </div>
+
+    <div id="notesCustom" class="hidden">
+      <div class="label">Size</div>
+      <div class="chips" data-group="size">
+        <button type="button" class="chip radio" data-val="Letter">Letter 8.5×11</button>
+        <button type="button" class="chip radio" data-val="Half sheet">Half sheet 8.5×5.5</button>
+        <button type="button" class="chip radio" data-val="Index small">Index small 3×5</button>
+        <button type="button" class="chip radio" data-val="Index large">Index large 4×6</button>
+      </div>
+
+      <div class="label">Sides</div>
+      <div class="chips" data-group="sides">
+        <button type="button" class="chip radio" data-val="double-sided">Double-sided</button>
+        <button type="button" class="chip radio" data-val="single-sided">Single-sided</button>
+      </div>
+
+      <div class="label">How many pages</div>
+      <div class="chips" data-group="pages">
+        <button type="button" class="chip radio" data-val="1">1 page</button>
+        <button type="button" class="chip radio" data-val="num">More than 1:</button>
+        <button type="button" class="chip radio" data-val="none">No page limit</button>
+      </div>
+      <input type="number" id="pageNum" min="2" placeholder="#" class="hidden">
+
+      <div class="label">Restrictions (select any)</div>
+      <div class="chips" data-group="rules" data-multi="1">
+        <button type="button" class="chip" data-val="Handwritten only">Handwritten only</button>
+        <button type="button" class="chip" data-val="No pictures">No pictures</button>
+        <button type="button" class="chip" data-val="No worked solutions">No worked solutions</button>
+        <button type="button" class="chip" data-val="Authorized (stamp/signature)">Authorized (stamp/signature)</button>
+        <button type="button" class="chip" data-val="Sent directly to TPC">Sent directly to TPC</button>
+        <button type="button" class="chip" data-val="Canvas notes">Canvas notes</button>
+      </div>
+      <button type="button" class="link" id="resetNotes">Go back to standard notes</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ SCRATCH PAPER ============ -->
+<div class="card">
+  <h3>Scratch Paper</h3>
+  <p class="hint">Pick one. Standard: unlimited scratch paper, collected and shredded. If students must show their work, please note that on the exam itself.</p>
+  <div class="chips" data-group="scratch">
+    <button type="button" class="chip radio" data-val="Collect">Collect &amp; Attach</button>
+    <button type="button" class="chip radio" data-val="Standard">Standard (Shred)</button>
+    <button type="button" class="chip radio" data-val="No scratch">None Allowed</button>
+  </div>
+</div>
+
+<!-- ============ OTHER MATERIALS ============ -->
+<div class="card">
+  <h3>Other Allowed Materials</h3>
+  <p class="hint">Select everything students may use, or "No allowed materials."</p>
+  <div class="chips" data-group="tools" data-multi="1">
+    <button type="button" class="chip" data-val="Scientific calculator">Scientific calculator</button>
+    <button type="button" class="chip" data-val="Graphing calculator">Graphing calculator</button>
+    <button type="button" class="chip" data-val="Desmos">Desmos</button>
+    <button type="button" class="chip" data-val="Textbook">Textbook</button>
+    <button type="button" class="chip" data-val="Scantron (student provides)">Scantron (student provides)</button>
+    <button type="button" class="chip" data-val="NONE">No allowed materials</button>
+  </div>
+  <div class="label">Websites or other items (optional, separate with semicolons)</div>
+  <input type="text" id="sites" placeholder="e.g. ti84calc.com; periodic table">
+</div>
+
+<!-- ============ SUMMARY ============ -->
+<div class="summary" id="summaryBox">
+  <div class="summary-title">What the TPC staff will see</div>
+  <div id="summary"></div>
+  <div class="warn" id="warn"></div>
+</div>
+
+<script>
+  /* ---------------- State ---------------- */
+  var DEFAULT_NOTES = { size: "Letter", sides: "double-sided", pages: "1", rules: [] };
+  var state = {
+    notesOn: "",                  // "", "no", "collect", "keep"
+    custom: false,
+    size: DEFAULT_NOTES.size,
+    sides: DEFAULT_NOTES.sides,
+    pages: "1",                   // "1", "num", "none"
+    pageNum: "",
+    rules: [],
+    scratch: "Standard",
+    tools: [],
+    sites: ""
+  };
+
+  var SCRATCH_TEXT = {
+    "Collect": "Collect & Attach",
+    "Standard": "Standard (Shred)",
+    "No scratch": "None Allowed"
+  };
+
+  function el(id) { return document.getElementById(id); }
+  function notesAllowed() { return state.notesOn === "collect" || state.notesOn === "keep"; }
+
+  /* ---------------- Build the saved text ---------------- */
+  function notesLine() {
+    if (!notesAllowed()) return "Notes: Not Allowed";
+    var head = "Notes: " + (state.notesOn === "collect" ? "Collect & Attach" : "Not Collected") + "; ";
+    if (!state.custom) return head + "Letter, double-sided, 1 page";
+    var pages = state.pages === "none" ? "no page limit"
+              : state.pages === "num" ? (state.pageNum || "?") + " pages"
+              : "1 page";
+    var line = head + state.size + ", " + state.sides + ", " + pages;
+    if (state.rules.length) line += "; " + state.rules.join(", ");
+    return line;
+  }
+
+  function resultText() {
+    var lines = [notesLine(), "Scratch: " + SCRATCH_TEXT[state.scratch]];
+    var tools = state.tools.filter(function (t) { return t !== "NONE"; });
+    lines.push("Allowed: " + (state.tools.indexOf("NONE") > -1 ? "None" : (tools.length ? tools.join(", ") : "(not selected)")));
+    var sites = state.sites.trim();
+    if (sites) lines.push("Websites/Other: " + sites);
+    return lines.join("\n");
+  }
+
+  function problems() {
+    var p = [];
+    if (!state.notesOn) p.push("Choose whether paper notes are allowed.");
+    if (notesAllowed() && state.custom && state.pages === "num" && !(+state.pageNum >= 2))
+      p.push("Enter the number of note pages.");
+    if (!state.tools.length && !state.sites.trim()) p.push("Select the allowed materials, or \"No allowed materials.\"");
+    return p;
+  }
+
+  /* ---------------- Draw ---------------- */
+  function paint(group, values) {
+    document.querySelectorAll('[data-group="' + group + '"] .chip').forEach(function (b) {
+      b.classList.toggle("on", values.indexOf(b.getAttribute("data-val")) > -1);
+    });
+  }
+
+  function render() {
+    paint("notesOn", [state.notesOn]);
+    paint("size", [state.size]);
+    paint("sides", [state.sides]);
+    paint("pages", [state.pages]);
+    paint("rules", state.rules);
+    paint("scratch", [state.scratch]);
+    paint("tools", state.tools);
+
+    el("notesBox").classList.toggle("hidden", !notesAllowed());
+    el("notesStandard").classList.toggle("hidden", state.custom);
+    el("notesCustom").classList.toggle("hidden", !state.custom);
+    el("pageNum").classList.toggle("hidden", state.pages !== "num");
+    if (el("pageNum").value !== state.pageNum) el("pageNum").value = state.pageNum;
+    if (el("sites").value !== state.sites) el("sites").value = state.sites;
+
+    el("summary").textContent = resultText();
+    el("warn").textContent = problems().join(" ");
+    resize();
+  }
+
+  function resize() {
+    if (window.JFCustomWidget) JFCustomWidget.requestFrameResize({ height: document.body.scrollHeight + 10 });
+  }
+
+  function save() {
+    render();
+    if (window.JFCustomWidget) JFCustomWidget.sendData({ value: resultText() });
+  }
+
+  /* ---------------- Clicks ---------------- */
+  document.querySelectorAll("[data-group]").forEach(function (groupEl) {
+    var group = groupEl.getAttribute("data-group");
+    var multi = groupEl.getAttribute("data-multi") === "1";
+    groupEl.querySelectorAll(".chip").forEach(function (b) {
+      b.onclick = function () {
+        var v = b.getAttribute("data-val");
+        if (!multi) {
+          state[group] = v;
+        } else {
+          var list = state[group].slice();
+          var i = list.indexOf(v);
+          if (i > -1) list.splice(i, 1); else list.push(v);
+          // "Nothing else" can't be combined with other materials
+          if (group === "tools") {
+            if (v === "NONE" && i < 0) list = ["NONE"];
+            else if (v !== "NONE") list = list.filter(function (t) { return t !== "NONE"; });
+          }
+          state[group] = list;
+        }
+        save();
+      };
+    });
+  });
+
+  el("customizeBtn").onclick = function () { state.custom = true; save(); };
+  el("resetNotes").onclick = function () {
+    state.custom = false;
+    state.size = DEFAULT_NOTES.size; state.sides = DEFAULT_NOTES.sides;
+    state.pages = "1"; state.pageNum = ""; state.rules = [];
+    save();
+  };
+  el("pageNum").oninput = function () { state.pageNum = this.value; save(); };
+  el("sites").oninput = function () {
+    state.sites = this.value;
+    if (this.value.trim()) state.tools = state.tools.filter(function (t) { return t !== "NONE"; });
+    save();
+  };
+
+  /* ---------------- Restore when a submission is edited ---------------- */
+  function restore(saved) {
+    if (!saved || typeof saved !== "string") return;
+    saved.replace(/<br\s*\/?>/gi, "\n").split(/\n/).forEach(function (raw) {
+      var line = raw.trim();
+      if (/^Notes:/.test(line)) {
+        var n = line.replace(/^Notes:\s*/, "");
+        if (/^Not allowed/i.test(n)) { state.notesOn = "no"; return; }
+        state.notesOn = /^Collect & Attach/i.test(n) ? "collect" : "keep";
+        n = n.replace(/^(Collect & Attach|Not Collected);\s*/i, "");
+        state.custom = true;
+        var parts = n.split(";");
+        var main = parts[0].split(",").map(function (s) { return s.trim(); });
+        // size can contain no commas; sides and pages follow
+        if (main[0]) state.size = main[0];
+        if (main[1]) state.sides = main[1];
+        if (main[2]) {
+          if (/no page limit/i.test(main[2])) state.pages = "none";
+          else if (/^(\d+) pages/.test(main[2])) { state.pages = "num"; state.pageNum = RegExp.$1; }
+          else state.pages = "1";
+        }
+        state.rules = parts[1] ? parts[1].split(",").map(function (s) { return s.trim(); }).filter(Boolean) : [];
+        // plain defaults with no restrictions = standard notes
+        if (state.size === DEFAULT_NOTES.size && state.sides === DEFAULT_NOTES.sides &&
+            state.pages === "1" && !state.rules.length) state.custom = false;
+      } else if (/^Scratch:/.test(line)) {
+        var s = line.replace(/^Scratch:\s*/, "");
+        for (var k in SCRATCH_TEXT) if (SCRATCH_TEXT[k] === s) state.scratch = k;
+      } else if (/^Allowed:/.test(line)) {
+        var a = line.replace(/^Allowed:\s*/, "");
+        if (/^(None|Nothing else)$/.test(a)) state.tools = ["NONE"];
+        else if (/^\(not selected\)/.test(a)) state.tools = [];
+        else state.tools = a.split(",").map(function (s) { return s.trim(); }).filter(Boolean);
+      } else if (/^Websites\/Other:/.test(line)) {
+        state.sites = line.replace(/^Websites\/Other:\s*/, "");
+      }
+    });
+  }
+
+  /* ---------------- Jotform hookup ---------------- */
+  render();
+
+  JFCustomWidget.subscribe("ready", function (data) {
+    restore(data && data.value);
+    save();
+
+    JFCustomWidget.subscribe("submit", function () {
+      JFCustomWidget.sendSubmit({
+        valid: problems().length === 0,
+        value: resultText()
+      });
+    });
+  });
+</script>
+</body>
+</html>
