@@ -53,6 +53,7 @@
   #seatRow .link, #inMenu .seatlink { background: none; color: #1565c0; text-decoration: underline; padding: 0 0 0 8px; font-weight: normal; font-size: 13px; }
   #seatMsg { font-size: 12px; color: #c62828; margin-left: 8px; }
   #seatPanel { border: 1px solid #ddd; border-radius: 8px; padding: 8px; margin-top: 6px; background: #fafafa; }
+  #seatScroll { max-height: 230px; overflow-y: auto; overscroll-behavior: contain; }
   .seatTools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 12px; color: #555; margin-bottom: 6px; }
   .seatTools label { cursor: pointer; }
   .seatGroup { font-size: 12px; font-weight: bold; color: #555; margin: 8px 0 4px; }
@@ -116,10 +117,12 @@
       <label><input type="checkbox" id="dspsOnly"> DSPS equipment only</label>
       <span class="legend"><span>🔍↕ magnifier + adjustable</span><span>👁 hi-vis keyboard</span><span style="color:#9e9e9e">gray = taken</span></span>
     </div>
-    <div class="seatGroup">Computers</div>
-    <div class="seatGrid" id="gridC"></div>
-    <div class="seatGroup">Tables</div>
-    <div class="seatGrid" id="gridT"></div>
+    <div id="seatScroll">
+      <div class="seatGroup">Computers</div>
+      <div class="seatGrid" id="gridC"></div>
+      <div class="seatGroup">Tables</div>
+      <div class="seatGrid" id="gridT"></div>
+    </div>
     <div class="seatTools" style="margin-top:8px">
       <button type="button" class="link" id="noSeat">Check in without a seat</button>
       <button type="button" class="link hidden" id="seatRelease">Release seat</button>
@@ -311,10 +314,22 @@
     resize();
   }
 
+  // Ask Jotform to resize the frame only when the height actually changes.
+  // Repeated resize requests make the Tables edit view jump.
+  var lastHeight = 0, resizeQueued = false;
   function resize() {
-    if (window.JFCustomWidget) {
-      JFCustomWidget.requestFrameResize({ height: document.body.scrollHeight + 8 });
-    }
+    if (resizeQueued) return;
+    resizeQueued = true;
+    (window.requestAnimationFrame || setTimeout)(function () {
+      resizeQueued = false;
+      var h = Math.ceil(document.body.scrollHeight) + 8;
+      if (Math.abs(h - lastHeight) > 4 && window.JFCustomWidget) {
+        lastHeight = h;
+        JFCustomWidget.requestFrameResize({ height: h });
+      }
+      // if the frame is shorter than the content, keep the top in view instead of scrolling away
+      if (window.scrollY) window.scrollTo(0, 0);
+    });
   }
 
   function save() {
@@ -456,8 +471,8 @@
 
   function paintSeats() {
     var dspsOnly = el("dspsOnly").checked;
-    el("gridC").innerHTML = "";
-    el("gridT").innerHTML = "";
+    var keep = el("seatScroll").scrollTop;
+    var fragC = document.createDocumentFragment(), fragT = document.createDocumentFragment();
     seatList().forEach(function (id) {
       var badge = SEAT_BADGES[id];
       if (dspsOnly && !badge) return;
@@ -474,8 +489,11 @@
       } else if (!mine) {
         b.onclick = function () { pickSeat(id); };
       }
-      el(id.slice(-1) === "C" ? "gridC" : "gridT").appendChild(b);
+      (id.slice(-1) === "C" ? fragC : fragT).appendChild(b);
     });
+    el("gridC").replaceChildren(fragC);
+    el("gridT").replaceChildren(fragT);
+    el("seatScroll").scrollTop = keep;      // stay where staff scrolled to during the 20-second refresh
     resize();
   }
 
@@ -566,6 +584,11 @@
   }
 
   // Tapping anywhere in the field (not on a button) before check-in opens the chart
+  // Stop the browser from scrolling the frame to a button when it is pressed
+  document.addEventListener("mousedown", function (e) {
+    if (e.target.closest && e.target.closest("button")) e.preventDefault();
+  });
+
   document.body.addEventListener("click", function (e) {
     if (!seatOn() || times.in || seatPanelOpen()) return;
     if (e.target.closest && e.target.closest("button, input, label, a")) return;
