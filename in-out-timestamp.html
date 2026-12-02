@@ -28,6 +28,9 @@
   .edit   { background: #ef6c00; }
   .addrem { background: #6a1b9a; }
   .seatbtn { background: #00838f; }
+  #timeMenu, #pickMenu { flex: 0 0 100%; }
+  .tchoice { background: #fff; color: #00838f; border: 2px solid #00838f; }
+  #customMin { width: 70px; font-size: 14px; padding: 6px; border: 1px solid #bbb; border-radius: 6px; }
   .save   { background: #2e7d32; }
   .cancel { background: #9e9e9e; }
   .menu input[type=datetime-local] { font-size: 14px; padding: 6px; border: 1px solid #bbb; border-radius: 6px; }
@@ -79,6 +82,7 @@
     <button type="button" class="update" data-key="in">Update</button>
     <button type="button" class="edit" data-key="in">Edit</button>
     <button type="button" id="seatChange" class="seatbtn">Seat</button>
+    <button type="button" id="timeChange" class="seatbtn">Time</button>
     <button type="button" id="addRemBtn" class="addrem">Reminders</button>
     <button type="button" class="clear" data-key="in">Clear</button>
   </span>
@@ -88,6 +92,7 @@
     <button type="button" class="cancel" data-key="in">Cancel</button>
   </span>
   <span id="pickMenu" class="menu"></span>
+  <span id="timeMenu" class="menu"></span>
 </div>
 
 <div class="row">
@@ -141,8 +146,10 @@
     staff: [],             // empty = staff initials feature off
     seatApi: "",           // Google Apps Script web app URL; empty = seat feature off
     seatKey: "",
-    autoSeat: false        // open the seat chart as soon as an un-checked-in entry loads
+    autoSeat: false,       // open the seat chart as soon as an un-checked-in entry loads
+    timeOptions: [60, 90, 120, 150, 180]   // allowed-time buttons, in minutes ("off" = no time step)
   };
+  var allowed = 0;         // allowed minutes for this student (0 = no limit / not set)
 
   /* ---------- TPC seats ---------- */
   var SEATS_C = 59, SEATS_T = 12;
@@ -191,6 +198,9 @@
     cfg.seatApi = setting("seatApi");
     cfg.seatKey = setting("seatKey");
     cfg.autoSeat = /^(yes|y|true|on|1)$/i.test(setting("autoSeat"));
+    var to = setting("timeOptions");
+    if (/^(off|no|none|false|0)$/i.test(to)) cfg.timeOptions = [];
+    else if (to) cfg.timeOptions = to.split(/[\s,]+/).map(Number).filter(function (n) { return n > 0; });
     cfg.staff = setting("staff")
       .split(/[\n,]/)
       .map(function (s) { return s.trim(); })
@@ -269,12 +279,20 @@
   // One line, newest first, e.g.
   //   🔴IN 26C: 11:00 am Nov 22, 2026 (em) • Collect Notes
   //   🟢 OUT: 12:30 pm Nov 22, 2026 (jm) • IN 26C: 11:00 am Nov 22, 2026 (em) • ✓Collect Notes
+  // Due time = check-in time + allowed minutes
+  function dueDate() {
+    if (!allowed || !times.in) return null;
+    return new Date(parseShown(times.in).getTime() + allowed * 60000);
+  }
+  function dueText() { var d = dueDate(); return d ? formatDate(d, "h:mm a") : ""; }
+
   function inPart() { return cfg.inLabel + (seat ? " " + seat : "") + ": " + times.in; }
 
   function resultText() {
     var parts = [];
     if (times.out) parts.push("🟢 " + cfg.outLabel + ": " + times.out);
     if (times.in)  parts.push(times.out ? inPart() : "🔴" + inPart());
+    if (times.in && allowed) parts.push("Due " + dueText() + " (" + allowed + " min)");
     if (times.in || times.out) {
       reminders.forEach(function (r) { parts.push(times.out ? "✓" + r : r); });
     }
@@ -283,7 +301,7 @@
 
   /* ---------- Display ---------- */
   function hideAllMenus() {
-    ["inMenu", "outMenu", "pickMenu", "remindMenu", "inEdit", "outEdit"].forEach(function (id) { el(id).classList.remove("show"); });
+    ["inMenu", "outMenu", "pickMenu", "remindMenu", "inEdit", "outEdit", "timeMenu"].forEach(function (id) { el(id).classList.remove("show"); });
     el("inTime").style.display = "";
     el("outInfo").style.display = "";
   }
@@ -310,6 +328,7 @@
     }
     el("inBtn").textContent = (seat && times.in) ? seat : cfg.inLabel;
     el("seatChange").style.display = (seatOn() && times.in && !times.out) ? "" : "none";
+    el("timeChange").style.display = (cfg.timeOptions.length && times.in && !times.out) ? "" : "none";
     renderSeatLine();
     resize();
   }
@@ -455,6 +474,7 @@
             "&token=" + encodeURIComponent(token || "") +
             (seatId ? "&seat=" + encodeURIComponent(seatId) : "") +
             (extra && extra.newToken ? "&newToken=" + encodeURIComponent(extra.newToken) : "") +
+            (extra && extra.due !== undefined ? "&due=" + encodeURIComponent(extra.due) : "") +
             "&t=" + Date.now();
     return fetch(cfg.seatApi + q).then(function (r) { return r.json(); });
   }
@@ -531,10 +551,55 @@
   // Finish a check-in (with or without a seat), then ask for reminders
   function finishCheckIn(inStamp, id) {
     times.in = inStamp;
+    allowed = 0;
     if (id) { seat = id; seatToken = inStamp; }
     closeSeatPanel();
     save();
-    if (cfg.reminders.length) showReminderChoices();
+    if (cfg.timeOptions.length) showTimeChoices(false);
+    else if (cfg.reminders.length) showReminderChoices();
+  }
+
+  /* ---------- Allowed time (after the seat) ---------- */
+  function dueISO() { var d = dueDate(); return d ? d.toISOString() : ""; }
+
+  function setAllowed(min, cancelable) {
+    allowed = min;
+    hideAllMenus();
+    save();
+    if (seat && seatOn() && !times.out) api("settime", seat, seatToken || times.in, { due: dueISO() }).catch(function () {});
+    if (!cancelable && cfg.reminders.length) showReminderChoices();
+  }
+
+  function showTimeChoices(cancelable) {
+    var m = el("timeMenu");
+    m.innerHTML = '<span class="prompt">Allowed time (minutes, with any extended time):</span>';
+    cfg.timeOptions.forEach(function (n) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "tchoice";
+      b.textContent = n;
+      b.onclick = function () { setAllowed(n, cancelable); };
+      m.appendChild(b);
+    });
+    var inp = document.createElement("input");
+    inp.type = "number"; inp.id = "customMin"; inp.min = "1"; inp.placeholder = "Other";
+    if (allowed && cfg.timeOptions.indexOf(allowed) < 0) inp.value = allowed;
+    m.appendChild(inp);
+    var set = document.createElement("button");
+    set.type = "button"; set.className = "done"; set.textContent = "Set";
+    set.onclick = function () { var n = Math.round(+inp.value); if (n > 0) setAllowed(n, cancelable); };
+    m.appendChild(set);
+    var none = document.createElement("button");
+    none.type = "button"; none.className = "none"; none.textContent = "No limit";
+    none.onclick = function () { setAllowed(0, cancelable); };
+    m.appendChild(none);
+    if (cancelable) {
+      var c = document.createElement("button");
+      c.type = "button"; c.className = "none"; c.textContent = "Cancel";
+      c.onclick = function () { hideAllMenus(); render(); };
+      m.appendChild(c);
+    }
+    showMenu("timeMenu");
   }
 
   function pickSeat(id) {
@@ -578,7 +643,8 @@
   function retagSeat(newIn) {
     if (seat && seatOn() && !times.out) {
       var old = seatToken || times.in;
-      api("retag", seat, old, { newToken: newIn }).catch(function () {});
+      var due = allowed ? new Date(parseShown(newIn).getTime() + allowed * 60000).toISOString() : "";
+      api("retag", seat, old, { newToken: newIn, due: due }).catch(function () {});
       seatToken = newIn;
     }
   }
@@ -600,6 +666,7 @@
     finishCheckIn(stamp(), "");
   };
   el("seatChange").onclick = function () { openSeatPanel("change"); };
+  el("timeChange").onclick = function () { showTimeChoices(true); };
   el("seatClose").onclick = closeSeatPanel;
   el("seatRelease").onclick = function () { releaseSeat(false); seatMsg("Seat released."); };
   el("dspsOnly").onchange = paintSeats;
@@ -613,6 +680,7 @@
       if (pickCancelable) { hideAllMenus(); render(); }               // late add: tap IN to cancel
       return;                                                         // at check-in: must pick first
     }
+    if (el("timeMenu").classList.contains("show")) { hideAllMenus(); render(); return; }
     if (!times.in) {
       if (seatOn()) {                                   // seat chart first; tapping a seat checks in
         if (seatPanelOpen()) closeSeatPanel(); else openSeatPanel("checkin");
@@ -709,7 +777,7 @@
     b.onclick = function () {
       var key = b.getAttribute("data-key");
       times[key] = "";
-      if (key === "in") { reminders = []; releaseSeat(false); }  // clearing IN also clears reminders and seat
+      if (key === "in") { reminders = []; allowed = 0; releaseSeat(false); }  // clearing IN also clears reminders and seat
       confirmed = [];
       hideAllMenus();
       save();
@@ -738,6 +806,7 @@
       var m;
       if ((m = seg.match(outRe))) times.out = m[1].trim();
       else if ((m = seg.match(inRe))) { seat = (m[1] || "").toUpperCase(); times.in = m[2].trim(); seatToken = seat ? times.in : ""; }
+      else if (/^Due\b/.test(seg)) { var mm = seg.match(/\((\d+)\s*min\)/); allowed = mm ? +mm[1] : 0; }
       else if (seg.charAt(0) === "✓") done.push(seg.slice(1).trim());
       else pend.push(seg);
     });
