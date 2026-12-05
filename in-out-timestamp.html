@@ -6,7 +6,11 @@
 <title>In / Out Time Stamp</title>
 <script src="https://js.jotform.com/JotFormCustomWidget.min.js"></script>
 <style>
-  body { font-family: Arial, sans-serif; margin: 0; padding: 4px; background: transparent; }
+  body { font-family: Arial, sans-serif; margin: 0; padding: 0; background: transparent; }
+  /* Everything scrolls inside #wrap. If Jotform/Tables doesn't grow the frame,
+     staff can still scroll to reach a panel, and the page never jumps around. */
+  html, body { overflow: hidden; }
+  #wrap { padding: 4px; max-height: 100vh; overflow-y: auto; overscroll-behavior: contain; }
   .row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 8px; min-height: 52px; }
   button { border: none; border-radius: 6px; color: #fff; cursor: pointer; font-weight: bold; }
   button:hover { opacity: 0.9; }
@@ -40,6 +44,7 @@
   #quick .qchips { display: flex; flex-wrap: wrap; gap: 6px; }
   #quick .qchips button { padding: 6px 10px; font-size: 13px; }
   #qMsg { color: #c62828; font-size: 12px; }
+  #quick .qclear { background: none; color: #1565c0; text-decoration: underline; padding: 0; font-weight: normal; font-size: 12px; }
   #quick select { font-size: 14px; padding: 5px; border: 1px solid #bbb; border-radius: 6px; }
   #customMin { width: 70px; font-size: 14px; padding: 6px; border: 1px solid #bbb; border-radius: 6px; }
   .save   { background: #2e7d32; }
@@ -82,6 +87,7 @@
 </style>
 </head>
 <body>
+<div id="wrap">
 
 <div id="staffBar" class="hidden">At desk: <b id="staffName"></b> <button type="button" class="link" id="staffChange">change</button></div>
 <div id="staffPick"></div>
@@ -159,6 +165,8 @@
       <button type="button" class="link" id="seatClose">Close</button>
     </div>
   </div>
+</div>
+
 </div>
 
 <script>
@@ -375,13 +383,12 @@
     resizeQueued = true;
     (window.requestAnimationFrame || setTimeout)(function () {
       resizeQueued = false;
-      var h = Math.ceil(document.body.scrollHeight) + 8;
+      var h = Math.ceil(el("wrap").scrollHeight) + 8;
       if (Math.abs(h - lastHeight) > 4 && window.JFCustomWidget) {
         lastHeight = h;
         JFCustomWidget.requestFrameResize({ height: h });
       }
-      // if the frame is shorter than the content, keep the top in view instead of scrolling away
-      if (window.scrollY) window.scrollTo(0, 0);
+      if (window.scrollY) window.scrollTo(0, 0);   // the page itself never scrolls; #wrap does
     });
   }
 
