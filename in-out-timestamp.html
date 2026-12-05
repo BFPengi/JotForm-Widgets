@@ -68,6 +68,9 @@
   #staffPick.show { display: flex; }
   #staffPick button { background: #fff; color: #1565c0; border: 2px solid #1565c0; padding: 7px 12px; font-size: 13px; }
   .hidden { display: none !important; }
+  #closeWarn { margin: -2px 0 6px 2px; padding: 6px 9px; border-radius: 6px; font-size: 12px; font-weight: bold;
+               background: #fff4d6; color: #7a5200; border: 1px solid #f0c75e; }
+  #closeWarn.bad { background: #fde7ea; color: #9b1630; border-color: #ef8a9b; }
   /* ---- seats ---- */
   #seatRow { margin: 0 0 6px 2px; font-size: 14px; color: #333; }
   #seatPrompt { color: #222; font-size: 13px; width: 100%; }
@@ -146,6 +149,8 @@
     <span id="qMsg"></span>
   </div>
 </div>
+
+<div id="closeWarn" class="hidden"></div>
 
 <div id="seatRow">
   <span id="seatMsg"></span>
@@ -234,6 +239,8 @@
     cfg.seatKey = setting("seatKey");
     cfg.autoSeat = /^(yes|y|true|on|1)$/i.test(setting("autoSeat"));
     var to = setting("timeOptions");
+    var cl = setting("closing");
+    if (cl) CLOSE = parseClosing(cl);
     var mu = setting("multipliers");
     if (mu) {
       var list = mu.split(/[\s,x×]+/i).map(Number).filter(function (n) { return n > 0; });
@@ -329,11 +336,47 @@
   // One line, newest first, e.g.
   //   🔴IN 26C: 11:00 am Nov 22, 2026 (em) • Collect Notes
   //   🟢 OUT: 12:30 pm Nov 22, 2026 (jm) • IN 26C: 11:00 am Nov 22, 2026 (em) • ✓Collect Notes
-  // Due time = check-in time + allowed minutes
+  /* ---------- Closing time ----------
+     TPC hours: closes 2:00 pm Friday and Saturday, 5:00 pm other days.
+     Override with the widget setting "closing", e.g. "Fri 2pm, Sat 2pm, 5pm"
+     (a time with no day is the default for every other day). */
+  var CLOSE = { def: [17, 0], 5: [14, 0], 6: [14, 0] };   // day of week: 0 = Sun ... 6 = Sat
+
+  function parseClosing(text) {
+    var days = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6 };
+    var out = { def: CLOSE.def };
+    String(text).split(/[,;]+/).forEach(function (part) {
+      var m = part.trim().match(/^(?:([a-z]{3})[a-z]*\s+)?(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m?/i);
+      if (!m) return;
+      var h = (+m[2]) % 12 + (m[4].toLowerCase() === "p" ? 12 : 0), mi = +(m[3] || 0);
+      if (m[1] && days[m[1].toLowerCase()] !== undefined) out[days[m[1].toLowerCase()]] = [h, mi];
+      else out.def = [h, mi];
+    });
+    return out;
+  }
+
+  function closingFor(d) {
+    var hm = CLOSE[d.getDay()] || CLOSE.def;
+    var c = new Date(d);
+    c.setHours(hm[0], hm[1], 0, 0);
+    return c;
+  }
+
+  // Due time for a start and a number of minutes, never past closing
+  function capDue(start, min) {
+    var raw = new Date(start.getTime() + min * 60000), close = closingFor(start);
+    if (start >= close) return { date: raw, capped: false, raw: raw, close: close };     // checked in after hours: no cap
+    // "capped" = the countdown ends at closing (exactly at, or cut short by it)
+    return raw >= close ? { date: close, capped: true, short: raw > close, raw: raw, close: close }
+                        : { date: raw, capped: false, raw: raw, close: close };
+  }
+
+  // Due time = check-in time + allowed minutes (ends at closing)
   function dueDate() {
     if (!allowed || !times.in) return null;
-    return new Date(parseShown(times.in).getTime() + allowed * 60000);
+    return capDue(parseShown(times.in), allowed).date;
   }
+  function dueCapped() { return !!(allowed && times.in && capDue(parseShown(times.in), allowed).capped); }
   function dueText() { var d = dueDate(); return d ? formatDate(d, "h:mm a") : ""; }
 
   // Row of extended-time chips (×1, ×1.5, ×2). onChange(mult) runs when one is tapped.
@@ -356,7 +399,8 @@
   // "120 → 2:46 pm" style label for a time button
   function dueAfter(min) {
     var start = times.in ? parseShown(times.in) : new Date();
-    return formatDate(new Date(start.getTime() + min * 60000), "h:mm a");
+    var d = capDue(start, min);
+    return formatDate(d.date, "h:mm a") + (d.short ? " ⚠ closing" : "");
   }
 
   function inPart() { return cfg.inLabel + (seat ? " " + seat : "") + ": " + times.in; }
@@ -365,11 +409,32 @@
     var parts = [];
     if (times.out) parts.push("🟢 " + cfg.outLabel + ": " + times.out);
     if (times.in)  parts.push(times.out ? inPart() : "🔴" + inPart());
-    if (times.in && allowed) parts.push("Due " + dueText());
+    if (times.in && allowed) parts.push("Due " + dueText() + (dueCapped() ? " (closing)" : ""));
     if (times.in || times.out) {
       reminders.forEach(function (r) { parts.push(times.out ? "✓" + r : r); });
     }
     return parts.join(" • ");
+  }
+
+  /* ---------- Closing alert ---------- */
+  function renderCloseWarn() {
+    var w = el("closeWarn"), msg = "", bad = false;
+    if (times.in && !times.out) {
+      var start = parseShown(times.in), close = closingFor(start);
+      if (start >= close) {
+        msg = "⚠ Checked in after closing (" + formatDate(close, "h:mm a") + ").";
+        bad = true;
+      } else if (allowed) {
+        var d = capDue(start, allowed);
+        if (d.capped && d.short) {
+          var short = Math.round((d.raw - d.close) / 60000);
+          msg = "⚠ Needs until " + formatDate(d.raw, "h:mm a") + ", but the TPC closes at " + formatDate(d.close, "h:mm a") +
+                " (" + short + " min short). The countdown ends at closing.";
+        }
+      }
+    }
+    w.textContent = msg;
+    w.className = msg ? (bad ? "bad" : "") : "hidden";
   }
 
   /* ---------- Display ---------- */
@@ -380,7 +445,8 @@
   }
 
   function render() {
-    el("inTime").textContent  = times.in + (allowed && times.in ? "  ·  due " + dueText() : "");
+    el("inTime").textContent  = times.in + (allowed && times.in ? "  ·  due " + dueText() + (dueCapped() ? " (closing)" : "") : "");
+    renderCloseWarn();
     el("outTime").textContent = times.out;
     // OUT row note: pending reminder before check-out, checked-off reminder after
     var note = el("outNote");
@@ -807,7 +873,7 @@
   function retagSeat(newIn) {
     if (seat && seatOn() && !times.out) {
       var old = seatToken || times.in;
-      var due = allowed ? new Date(parseShown(newIn).getTime() + allowed * 60000).toISOString() : "";
+      var due = allowed ? capDue(parseShown(newIn), allowed).date.toISOString() : "";
       api("retag", seat, old, { newToken: newIn, due: due }).catch(function () {});
       seatToken = newIn;
     }
@@ -938,7 +1004,7 @@
     }
     var newIn = restamp(inV, times.in, inBy);
     var newOut = restamp(outV, times.out, outBy);
-    var newDue = (newIn && newMin) ? new Date(parseShown(newIn).getTime() + newMin * 60000).toISOString() : "";
+    var newDue = (newIn && newMin) ? capDue(parseShown(newIn), newMin).date.toISOString() : "";
 
     var wasHeld = !!(seat && times.in && !times.out);
     var willHold = !!(newSeat && newIn && !newOut);

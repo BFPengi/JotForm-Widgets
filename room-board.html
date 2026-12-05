@@ -22,6 +22,8 @@
   .stat .n { font-size: 24px; font-weight: bold; font-variant-numeric: tabular-nums; }
   .stat .l { font-size: 12px; color: var(--muted); }
   .stat.wa .n { color: var(--wa-ink); } .stat.ov .n { color: var(--ov-ink); }
+  #closeStat.soon { background: var(--wa-bg); } #closeStat.soon .n { color: var(--wa-ink); }
+  #closeStat.closed { background: var(--ov-bg); animation: pulse 1.6s ease-in-out infinite; } #closeStat.closed .n { color: var(--ov-ink); }
   main { padding: 14px 22px 30px; }
   h2 { font-size: 15px; color: var(--muted); margin: 14px 0 8px; text-transform: uppercase; letter-spacing: .5px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
@@ -127,6 +129,7 @@
       <div class="stat"><div class="n" id="nOpen">0</div><div class="l">Open seats</div></div>
       <div class="stat wa"><div class="n" id="nWarn">0</div><div class="l" id="warnLabel">Under 10 min</div></div>
       <div class="stat ov"><div class="n" id="nOver">0</div><div class="l">Over time</div></div>
+      <div class="stat" id="closeStat"><div class="n" id="closeIn">–</div><div class="l" id="closeLbl">Closes</div></div>
     </div>
     <div id="clock"></div>
   </header>
@@ -167,7 +170,27 @@
   var SEAT_BADGES = { "6C": "🔍↕", "12C": "🔍↕", "13C": "🔍↕", "7C": "↕", "4C": "👁", "1C": "🖨" };
   var POLL_SECONDS = 10;
 
+  // Closing: 2:00 pm Friday and Saturday, 5:00 pm other days.
+  // Override in the address, e.g. room-board.html?closing=Fri 2pm, Sat 2pm, 5pm
+  var CLOSE = { def: [17, 0], 5: [14, 0], 6: [14, 0] };
+  var CLOSE_WARN_MIN = 30;     // header turns yellow this many minutes before closing
+  function closingFor(d) {
+    var hm = CLOSE[d.getDay()] || CLOSE.def;
+    var c = new Date(d);
+    c.setHours(hm[0], hm[1], 0, 0);
+    return c;
+  }
+
   var params = new URLSearchParams(location.search);
+  if (params.get("closing")) {
+    var dayIx = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6 };
+    params.get("closing").split(/[,;]+/).forEach(function (part) {
+      var m = part.trim().match(/^(?:([a-z]{3})[a-z]*\s+)?(\d{1,2})(?::(\d{2}))?\s*([ap])/i);
+      if (!m) return;
+      var hm = [(+m[2]) % 12 + (m[4].toLowerCase() === "p" ? 12 : 0), +(m[3] || 0)];
+      if (m[1] && dayIx[m[1].toLowerCase()] !== undefined) CLOSE[dayIx[m[1].toLowerCase()]] = hm; else CLOSE.def = hm;
+    });
+  }
   var WARN_MIN = +params.get("warn") || 10;           // yellow when this many minutes or fewer remain
 
   function el(id) { return document.getElementById(id); }
@@ -232,7 +255,7 @@
     d.onclick = function () { askRelease(id); };
     var since = new Date(t.since);
     if (t.due) {
-      var due = new Date(t.due);
+      var due = effDue(t).due;
       var left = Math.ceil((due - now) / 60000);
       if (left < 0) {
         d.className = "seat ov taken-click"; counts.over++;
@@ -264,6 +287,16 @@
     el("nWarn").textContent = counts.warn;
     el("nOver").textContent = counts.over;
     el("clock").textContent = now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
+    var close = closingFor(now), toClose = Math.ceil((close - now) / 60000), cs = el("closeStat");
+    if (toClose > 0) {
+      el("closeIn").textContent = fmtMin(toClose);
+      el("closeLbl").textContent = "Closes " + clockTime(close);
+      cs.className = "stat" + (toClose <= CLOSE_WARN_MIN ? " soon" : "");
+    } else {
+      el("closeIn").textContent = counts.in ? counts.in + " still in" : "Closed";
+      el("closeLbl").textContent = "Closed at " + clockTime(close);
+      cs.className = "stat" + (counts.in ? " closed" : "");
+    }
     setStatus();
   }
 
@@ -354,13 +387,18 @@
   }
 
   // Short status text for a seat on the map, plus its color class
+  function effDue(t) {
+    var due = new Date(t.due), close = closingFor(new Date(t.since));
+    return due > close ? { due: close, closing: true } : { due: due, closing: due.getTime() === close.getTime() };
+  }
+
   function seatStatus(id, now) {
     var t = taken[id];
     if (!t) return { cls: "open", text: "" };
     if (t.due) {
-      var due = new Date(t.due), left = Math.ceil((due - now) / 60000);
-      if (left < 0) return { cls: "ov", text: "+" + shortMin(-left), left: left, due: due };
-      return { cls: left <= WARN_MIN ? "wa" : "ok", text: shortMin(left), left: left, due: due };
+      var ed = effDue(t), due = ed.due, left = Math.ceil((due - now) / 60000);
+      if (left < 0) return { cls: "ov", text: "+" + shortMin(-left), left: left, due: due, closing: ed.closing };
+      return { cls: left <= WARN_MIN ? "wa" : "ok", text: shortMin(left), left: left, due: due, closing: ed.closing };
     }
     var inMin = Math.max(0, Math.floor((now - new Date(t.since)) / 60000));
     return { cls: "el", text: shortMin(inMin), since: new Date(t.since) };
@@ -387,7 +425,7 @@
     soon.forEach(function (s) {
       var row = document.createElement("div");
       row.className = "srow " + s.st.cls;
-      var when = s.st.due ? "due " + clockTime(s.st.due) : "since " + clockTime(s.st.since);
+      var when = s.st.due ? "due " + clockTime(s.st.due) + (s.st.closing ? " · closing" : "") : "since " + clockTime(s.st.since);
       row.innerHTML = "<b>" + s.id + "</b><span>" + (s.st.cls === "ov" ? s.st.text + " over" : s.st.cls === "el" ? s.st.text + " in" : s.st.text + " left") +
                       "</span><small>" + when + "</small>";
       frag.appendChild(row);
