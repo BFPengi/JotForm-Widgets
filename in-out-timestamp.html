@@ -30,6 +30,16 @@
   .seatbtn { background: #00838f; }
   #timeMenu, #pickMenu { flex: 0 0 100%; }
   .tchoice { background: #fff; color: #00838f; border: 2px solid #00838f; }
+  .tchoice.on { background: #00838f; color: #fff; }
+  .secLabel { font-size: 12px; font-weight: bold; color: #444; width: 100%; margin-top: 4px; }
+  #qeLink { background: none; color: #1565c0; text-decoration: underline; padding: 0; font-weight: normal; font-size: 12px; margin: 2px 0 0 2px; }
+  #quick { border: 1px solid #ddd; border-radius: 8px; padding: 10px; margin-top: 6px; background: #fafafa; font-size: 13px; }
+  #quick .qrow { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+  #quick .qrow > span:first-child { width: 92px; font-weight: bold; color: #444; }
+  #quick input { font-size: 14px; padding: 5px 6px; border: 1px solid #bbb; border-radius: 6px; }
+  #quick .qchips { display: flex; flex-wrap: wrap; gap: 6px; }
+  #quick .qchips button { padding: 6px 10px; font-size: 13px; }
+  #qMsg { color: #c62828; font-size: 12px; }
   #customMin { width: 70px; font-size: 14px; padding: 6px; border: 1px solid #bbb; border-radius: 6px; }
   .save   { background: #2e7d32; }
   .cancel { background: #9e9e9e; }
@@ -112,6 +122,20 @@
     <button type="button" class="cancel" data-key="out">Cancel</button>
   </span>
   <span id="remindMenu" class="menu"></span>
+</div>
+
+<button type="button" id="qeLink">✎ Quick edit</button>
+<div id="quick" class="hidden">
+  <div class="qrow"><span>Check in</span><input type="datetime-local" id="qIn"><button type="button" class="link qclear" data-for="qIn">clear</button></div>
+  <div class="qrow"><span>Check out</span><input type="datetime-local" id="qOut"><button type="button" class="link qclear" data-for="qOut">clear</button></div>
+  <div class="qrow"><span>Seat</span><input type="text" id="qSeat" placeholder="26C or 3T" style="width:90px;text-transform:uppercase"></div>
+  <div class="qrow"><span>Allowed min</span><input type="number" id="qMin" min="0" placeholder="none" style="width:90px"></div>
+  <div class="qrow" id="qRemRow"><span>Reminders</span><span class="qchips" id="qRem"></span></div>
+  <div class="qrow">
+    <button type="button" class="done" id="qSave">Save</button>
+    <button type="button" class="none" id="qCancel">Cancel</button>
+    <span id="qMsg"></span>
+  </div>
 </div>
 
 <div id="seatRow">
@@ -555,8 +579,75 @@
     if (id) { seat = id; seatToken = inStamp; }
     closeSeatPanel();
     save();
-    if (cfg.timeOptions.length) showTimeChoices(false);
-    else if (cfg.reminders.length) showReminderChoices();
+    showCheckinDetails();
+  }
+
+  // After the seat: allowed time and reminders together, one Done
+  function showCheckinDetails() {
+    var hasTime = cfg.timeOptions.length > 0, hasRem = cfg.reminders.length > 0;
+    if (!hasTime && !hasRem) return;
+    pickCancelable = false;
+    var pickedMin = null, picked = [];
+    var m = el("pickMenu");
+    m.innerHTML = "";
+    function label(t) { var x = document.createElement("span"); x.className = "secLabel"; x.textContent = t; m.appendChild(x); }
+    var timeBtns = [], other;
+    if (hasTime) {
+      label("Allowed time (minutes, with any extended time)");
+      cfg.timeOptions.forEach(function (n) {
+        var b = document.createElement("button");
+        b.type = "button"; b.className = "tchoice"; b.textContent = n;
+        b.onclick = function () {
+          pickedMin = (pickedMin === n) ? null : n;
+          other.value = "";
+          timeBtns.forEach(function (x) { x.classList.toggle("on", +x.textContent === pickedMin); });
+          noLimit.classList.toggle("on", false);
+        };
+        timeBtns.push(b); m.appendChild(b);
+      });
+      other = document.createElement("input");
+      other.type = "number"; other.id = "customMin"; other.min = "1"; other.placeholder = "Other";
+      other.oninput = function () {
+        pickedMin = +other.value > 0 ? Math.round(+other.value) : null;
+        timeBtns.forEach(function (x) { x.classList.remove("on"); });
+        noLimit.classList.remove("on");
+      };
+      m.appendChild(other);
+      var noLimit = document.createElement("button");
+      noLimit.type = "button"; noLimit.className = "tchoice"; noLimit.textContent = "No limit";
+      noLimit.onclick = function () {
+        pickedMin = 0; other.value = "";
+        timeBtns.forEach(function (x) { x.classList.remove("on"); });
+        noLimit.classList.add("on");
+      };
+      m.appendChild(noLimit);
+    }
+    if (hasRem) {
+      label("Check-out reminders (tap all that apply)");
+      cfg.reminders.forEach(function (opt) {
+        var b = document.createElement("button");
+        b.type = "button"; b.className = "choice"; b.textContent = opt;
+        b.onclick = function () {
+          var i = picked.indexOf(opt);
+          if (i > -1) picked.splice(i, 1); else picked.push(opt);
+          b.classList.toggle("on", i < 0);
+        };
+        m.appendChild(b);
+      });
+    }
+    var br = document.createElement("span"); br.className = "secLabel"; m.appendChild(br);
+    var done = document.createElement("button");
+    done.type = "button"; done.className = "done"; done.textContent = "Done";
+    var warn = document.createElement("span"); warn.style.cssText = "color:#c62828;font-size:12px;margin-left:6px";
+    done.onclick = function () {
+      if (hasTime && pickedMin === null) { warn.textContent = "Pick the allowed time, or No limit."; resize(); return; }
+      reminders = cfg.reminders.filter(function (o) { return picked.indexOf(o) > -1; });
+      confirmed = [];
+      if (hasTime) setAllowed(pickedMin, true); else { hideAllMenus(); save(); }
+    };
+    m.appendChild(done);
+    m.appendChild(warn);
+    showMenu("pickMenu");
   }
 
   /* ---------- Allowed time (after the seat) ---------- */
@@ -671,6 +762,109 @@
   el("seatRelease").onclick = function () { releaseSeat(false); seatMsg("Seat released."); };
   el("dspsOnly").onchange = paintSeats;
 
+
+  /* ---------- Quick edit: fix several things at once ---------- */
+  var qPicked = [];
+  function toLocalInput(text) {
+    if (!text) return "";
+    var d = parseShown(text);
+    function p(n) { return ("0" + n).slice(-2); }
+    return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + "T" + p(d.getHours()) + ":" + p(d.getMinutes());
+  }
+
+  function openQuick() {
+    hideAllMenus(); closeSeatPanel();
+    el("qIn").value = toLocalInput(times.in);
+    el("qOut").value = toLocalInput(times.out);
+    el("qSeat").value = seat;
+    el("qMin").value = allowed || "";
+    qPicked = reminders.slice();
+    var box = el("qRem"); box.innerHTML = "";
+    var opts = cfg.reminders.slice();
+    qPicked.forEach(function (r) { if (opts.indexOf(r) < 0) opts.push(r); });
+    el("qRemRow").classList.toggle("hidden", !opts.length);
+    opts.forEach(function (opt) {
+      var b = document.createElement("button");
+      b.type = "button"; b.className = "choice" + (qPicked.indexOf(opt) > -1 ? " on" : ""); b.textContent = opt;
+      b.onclick = function () {
+        var i = qPicked.indexOf(opt);
+        if (i > -1) qPicked.splice(i, 1); else qPicked.push(opt);
+        b.classList.toggle("on", i < 0);
+      };
+      box.appendChild(b);
+    });
+    el("qSeat").parentNode.classList.toggle("hidden", !seatOn() && !seat);
+    el("qMsg").textContent = "";
+    el("quick").classList.remove("hidden");
+    resize();
+  }
+  function closeQuick() { el("quick").classList.add("hidden"); resize(); }
+
+  function qMsg(t) { el("qMsg").textContent = t; resize(); }
+
+  el("qeLink").onclick = function () {
+    if (el("quick").classList.contains("hidden")) { if (!needStaff()) openQuick(); } else closeQuick();
+  };
+  el("qCancel").onclick = closeQuick;
+  document.querySelectorAll(".qclear").forEach(function (b) {
+    b.onclick = function () { el(b.getAttribute("data-for")).value = ""; };
+  });
+
+  el("qSave").onclick = function () {
+    if (needStaff()) return;
+    var inV = el("qIn").value, outV = el("qOut").value;
+    var newSeat = el("qSeat").value.trim().toUpperCase();
+    var newMin = Math.max(0, Math.round(+el("qMin").value || 0));
+    if (!inV && outV) return qMsg("Add a check-in time too.");
+    if (inV && outV && new Date(outV) < new Date(inV)) return qMsg("Check out is earlier than check in.");
+    if (newSeat && seatList().indexOf(newSeat) < 0) return qMsg(newSeat + " isn't a seat. Use 1C–59C or 1T–12T.");
+    if (!inV) newSeat = "";
+
+    // Only re-stamp a time that actually changed, so initials stay with whoever recorded it
+    var newIn = (inV && inV === toLocalInput(times.in)) ? times.in : (inV ? stamp(new Date(inV)) : "");
+    var newOut = (outV && outV === toLocalInput(times.out)) ? times.out : (outV ? stamp(new Date(outV)) : "");
+    var newDue = (newIn && newMin) ? new Date(parseShown(newIn).getTime() + newMin * 60000).toISOString() : "";
+
+    var wasHeld = !!(seat && times.in && !times.out);
+    var willHold = !!(newSeat && newIn && !newOut);
+    var oldToken = seatToken || times.in;
+    var calls = [];
+
+    function commit() {
+      if (wasHeld && !willHold) { /* released below */ }
+      times.in = newIn; times.out = newOut;
+      seat = newSeat; seatToken = willHold ? newIn : (newSeat ? newIn : "");
+      allowed = newIn ? newMin : 0;
+      reminders = cfg.reminders.concat(reminders).filter(function (o, i, a) { return a.indexOf(o) === i && qPicked.indexOf(o) > -1; });
+      confirmed = [];
+      closeQuick();
+      save();
+    }
+
+    if (!seatOn()) return commit();
+
+    // Tracker updates: release, move, or re-tag the hold as needed
+    if (wasHeld && (!willHold || newSeat !== seat)) {
+      calls.push(api("release", seat, oldToken).catch(function () {}));
+    }
+    if (willHold && (!wasHeld || newSeat !== seat)) {
+      qMsg("Saving…");
+      Promise.all(calls).then(function () {
+        return api("assign", newSeat, newIn, { due: newDue });
+      }).then(function (r) {
+        if (r.ok) { taken = r.taken || {}; qMsg(""); commit(); }
+        else if (r.error === "taken") qMsg(newSeat + " is taken by another student.");
+        else qMsg("Seat tracker: " + r.error);
+      }).catch(function () { qMsg(""); commit(); });
+      return;
+    }
+    if (wasHeld && willHold && newSeat === seat) {
+      if (newIn !== oldToken) api("retag", seat, oldToken, { newToken: newIn, due: newDue }).catch(function () {});
+      else api("settime", seat, oldToken, { due: newDue }).catch(function () {});
+    }
+    commit();
+  };
+
   /* ---------- Button taps ---------- */
   el("staffChange").onclick = function () { showStaffPicker(); };
 
@@ -687,8 +881,9 @@
         return;
       }
       times.in = stamp();
+      allowed = 0;
       save();
-      if (cfg.reminders.length) showReminderChoices();
+      showCheckinDetails();
     } else if (el("inMenu").classList.contains("show") || el("inEdit").classList.contains("show")) {
       hideAllMenus(); render();
     } else {
