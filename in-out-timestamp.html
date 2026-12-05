@@ -758,7 +758,8 @@
 
   document.body.addEventListener("click", function (e) {
     if (!seatOn() || times.in || seatPanelOpen()) return;
-    if (e.target.closest && e.target.closest("button, input, label, a")) return;
+    if (!el("quick").classList.contains("hidden")) return;           // Quick edit is open: leave it alone
+    if (e.target.closest && e.target.closest("button, input, select, textarea, label, a, option, #quick")) return;
     openSeatPanel("checkin");
   });
 
