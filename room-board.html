@@ -47,6 +47,50 @@
   #setup input { width: 100%; font-size: 15px; padding: 9px; border: 1px solid #c9c9ce; border-radius: 6px; }
   #setup button { margin-top: 18px; background: var(--red); color: #fff; border: none; border-radius: 6px; padding: 10px 18px; font-size: 15px; cursor: pointer; }
   .hidden { display: none !important; }
+  /* ---- floor map ---- */
+  #mapView { display: flex; gap: 16px; align-items: flex-start; }
+  #mapWrap { flex: 1; min-width: 0; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 8px; }
+  #map { width: 100%; height: auto; max-height: calc(100vh - 150px); display: block; }
+  #map .wall { fill: none; stroke: #2b3440; stroke-width: 22; }
+  #map .fixture { fill: #c3c5c9; stroke: #8d9096; stroke-width: 2; }
+  #map .console { fill: #1f5fd1; }
+  #map .furn { fill: #e9f1fb; stroke: #333; stroke-width: 2; }
+  #map .furn2 { fill: #fbeedd; stroke: #555; stroke-width: 2; }
+  #map .flabel { font: bold 22px Arial, sans-serif; fill: #444; text-anchor: middle; dominant-baseline: middle; }
+  #map .flabel.accent { fill: #1a6f8f; }
+  .mseat rect, .mseat circle { stroke: #1d1d1f; stroke-width: 2.5; }
+  .mseat.c.open rect { fill: #e6f0fb; }
+  .mseat.t.open rect, .mseat.t.open circle { fill: #fdf0dc; }
+  .mseat.ok rect, .mseat.ok circle { fill: #9fdbab; stroke: #1b5e20; stroke-width: 4; }
+  .mseat.wa rect, .mseat.wa circle { fill: #ffd35c; stroke: #7a5200; stroke-width: 4; }
+  .mseat.ov rect, .mseat.ov circle { fill: #f58ea0; stroke: #9b1630; stroke-width: 5; animation: mpulse 1.4s ease-in-out infinite; }
+  .mseat.el rect, .mseat.el circle { fill: #a9c8f2; stroke: #164a8a; stroke-width: 4; }
+  @keyframes mpulse { 50% { stroke-width: 10; } }
+  .mseat.busy { cursor: pointer; }
+  .mnum { font-family: Arial, sans-serif; font-weight: bold; text-anchor: middle; dominant-baseline: middle; fill: #111; }
+  .mseat.open .mnum { fill: #333; }
+  .mbadge { font-size: 18px; text-anchor: middle; dominant-baseline: middle; }
+  .mtime { font: bold 25px Arial, sans-serif; text-anchor: middle; dominant-baseline: middle; fill: #111; }
+  #side { width: 250px; flex-shrink: 0; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 10px; max-height: calc(100vh - 150px); overflow-y: auto; }
+  #side h3 { margin: 0 0 8px; font-size: 14px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; }
+  .srow { display: grid; grid-template-columns: 52px 1fr; gap: 0 8px; padding: 7px 8px; border-radius: 8px; margin-bottom: 5px; border: 1.5px solid var(--line); }
+  .srow b { grid-row: span 2; font-size: 18px; align-self: center; }
+  .srow span { font-weight: bold; font-size: 15px; }
+  .srow small { color: inherit; opacity: .8; font-size: 12px; }
+  .srow.ok { background: var(--ok-bg); border-color: var(--ok-line); color: var(--ok-ink); }
+  .srow.wa { background: var(--wa-bg); border-color: var(--wa-line); color: var(--wa-ink); }
+  .srow.ov { background: var(--ov-bg); border-color: var(--ov-line); color: var(--ov-ink); }
+  .srow.el { background: var(--el-bg); border-color: var(--el-line); color: var(--el-ink); }
+  .sempty { color: var(--muted); font-size: 14px; padding: 6px; }
+  @media (max-width: 900px) { #mapView { flex-direction: column; } #side { width: 100%; max-height: none; } }
+  .seat.taken-click { cursor: pointer; }
+  #confirm { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; z-index: 10; }
+  #confirm .box { background: #fff; border-radius: 12px; padding: 22px 24px; max-width: 420px; }
+  #confirm h3 { margin: 0 0 8px; color: var(--red); }
+  #confirm p { margin: 0 0 16px; font-size: 14px; color: var(--muted); }
+  #confirm button { font-size: 15px; padding: 9px 16px; border-radius: 6px; cursor: pointer; margin-right: 8px; }
+  #yesBtn { background: var(--red); color: #fff; border: none; }
+  #noBtn { background: #fff; border: 1px solid var(--line); }
 </style>
 </head>
 <body>
@@ -62,6 +106,16 @@
   <p id="cfgMsg" style="color:var(--ov-ink);font-size:13px"></p>
 </div>
 
+<div id="confirm" class="hidden">
+  <div class="box">
+    <h3 id="cTitle">Release seat?</h3>
+    <p>Only do this if the seat is actually empty, for example after a glitch or an entry that was closed without saving. The student's entry is not changed.</p>
+    <button type="button" id="yesBtn">Release</button>
+    <button type="button" id="noBtn">Cancel</button>
+    <p id="cMsg" style="color:var(--ov-ink);margin:10px 0 0"></p>
+  </div>
+</div>
+
 <div id="board" class="hidden">
   <header>
     <h1>Test Proctoring Center</h1>
@@ -74,21 +128,29 @@
     <div id="clock"></div>
   </header>
   <main>
-    <h2>Computers</h2>
-    <div class="grid" id="gridC"></div>
-    <h2>Tables</h2>
-    <div class="grid" id="gridT"></div>
+    <div id="mapView">
+      <div id="mapWrap"><svg id="map" viewBox="40 0 1930 1790" role="img" aria-label="Testing room floor map"></svg></div>
+      <div id="side"><h3>By time left</h3><div id="soonList"></div></div>
+    </div>
+    <div id="gridView" class="hidden">
+      <h2>Computers</h2>
+      <div class="grid" id="gridC"></div>
+      <h2>Tables</h2>
+      <div class="grid" id="gridT"></div>
+    </div>
     <div class="legend">
       <span><i style="background:var(--ok-bg);border-color:var(--ok-line)"></i>Testing</span>
       <span><i style="background:var(--wa-bg);border-color:var(--wa-line)"></i><span id="warnLegend">Under 10 min</span></span>
       <span><i style="background:var(--ov-bg);border-color:var(--ov-line)"></i>Over time</span>
       <span><i style="background:var(--el-bg);border-color:var(--el-line)"></i>No time limit set (time elapsed)</span>
       <span><i style="background:#fff;border-color:var(--line)"></i>Open</span>
+      <span>Click a taken seat to release it if it's stuck</span>
       <span>🔍↕ magnifier + adjustable &nbsp; 👁 hi-vis keyboard</span>
     </div>
     <div class="legend" style="justify-content:space-between;align-items:center">
       <span id="status">Connecting…</span>
       <span class="tools">
+        <button type="button" id="viewBtn">Grid view</button>
         <button type="button" id="fsBtn">Full screen</button>
         <button type="button" id="cfgBtn">Settings</button>
       </span>
@@ -163,21 +225,23 @@
       return d;
     }
     counts.in++;
+    d.title = "Click to release " + id + " if it's stuck";
+    d.onclick = function () { askRelease(id); };
     var since = new Date(t.since);
     if (t.due) {
       var due = new Date(t.due);
       var left = Math.ceil((due - now) / 60000);
       if (left < 0) {
-        d.className = "seat ov"; counts.over++;
+        d.className = "seat ov taken-click"; counts.over++;
         d.innerHTML = '<div class="id">' + id + badge + '</div><div class="t">+' + fmtMin(-left) + ' over</div><div class="s">due ' + clockTime(due) + "</div>";
       } else {
         var warn = left <= WARN_MIN;
-        d.className = "seat " + (warn ? "wa" : "ok"); if (warn) counts.warn++;
+        d.className = "seat taken-click " + (warn ? "wa" : "ok"); if (warn) counts.warn++;
         d.innerHTML = '<div class="id">' + id + badge + '</div><div class="t">' + fmtMin(left) + ' left</div><div class="s">due ' + clockTime(due) + "</div>";
       }
     } else {
       var inMin = Math.max(0, Math.floor((now - since) / 60000));
-      d.className = "seat el";
+      d.className = "seat el taken-click";
       d.innerHTML = '<div class="id">' + id + badge + '</div><div class="t">' + fmtMin(inMin) + ' in</div><div class="s">since ' + clockTime(since) + "</div>";
     }
     return d;
@@ -191,6 +255,7 @@
     for (var j = 1; j <= SEATS_T; j++) ft.appendChild(seatCard(j + "T", now, counts));
     el("gridC").replaceChildren(fc);
     el("gridT").replaceChildren(ft);
+    if (view === "map") drawMap(now);
     el("nIn").textContent = counts.in;
     el("nOpen").textContent = counts.open;
     el("nWarn").textContent = counts.warn;
@@ -198,6 +263,175 @@
     el("clock").textContent = now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
     setStatus();
   }
+
+  /* ---------------- Floor map ---------------- */
+  // Seat positions traced from the TPC floor plan (TPC_Seats.pdf), in the plan's own units.
+  // C = computer desk half: [x, y, rotation]   T = table: circle or upright rectangle
+  var MAP_C = {
+    "1": [533, 1212, 0], "2": [683, 1212, 0], "3": [790, 1212, 0],
+    "4": [785, 1067, 0], "5": [678, 1067, 0], "6": [533, 1067, 0], "7": [533, 990, 0],
+    "8": [678, 990, 0], "9": [785, 990, 0], "10": [785, 845, 0], "11": [678, 845, 0],
+    "12": [533, 845, 0], "13": [533, 768, 0], "14": [678, 768, 0], "15": [785, 768, 0],
+    "16": [814, 604, 29], "17": [723, 554, 29], "18": [623, 499, 29], "19": [532, 449, 29],
+    "20": [566, 388, 29], "21": [657, 438, 29], "22": [757, 493, 29], "23": [848, 543, 29],
+    "24": [947, 444, 61], "25": [897, 353, 61], "26": [842, 256, 61], "27": [792, 165, 61],
+    "28": [853, 131, 61], "29": [903, 222, 61], "30": [958, 319, 61], "31": [1008, 410, 61],
+    "32": [1197, 444, 90], "33": [1197, 337, 90], "34": [1197, 222, 90], "35": [1197, 115, 90],
+    "36": [1273, 115, 90], "37": [1273, 222, 90], "38": [1273, 337, 90], "39": [1273, 444, 90],
+    "40": [1449, 513, -28], "41": [1541, 464, -28], "42": [1643, 410, -28], "43": [1735, 361, -28],
+    "44": [1768, 423, -28], "45": [1676, 472, -28], "46": [1574, 526, -28], "47": [1482, 575, -28],
+    "48": [1484, 777, 0], "49": [1591, 777, 0], "50": [1704, 777, 0], "51": [1811, 777, 0],
+    "52": [1811, 853, 0], "53": [1704, 853, 0], "54": [1591, 853, 0], "55": [1484, 853, 0],
+    "56": [1484, 999, 0], "57": [1591, 999, 0], "58": [1704, 999, 0], "59": [1811, 999, 0]
+  };
+  var MAP_T = {   // [x, y, shape]
+    "1": [297, 1084, "r"], "2": [152, 1084, "r"], "3": [297, 866, "r"], "4": [152, 866, "r"],
+    "5": [297, 648, "r"], "6": [152, 648, "r"],
+    "7": [297, 470, "c"], "8": [152, 413, "c"], "9": [297, 305, "c"],
+    "10": [152, 249, "c"], "11": [297, 142, "c"], "12": [152, 85, "c"]
+  };
+  var SVGNS = "http://www.w3.org/2000/svg";
+  var mapSeats = {};      // seat id -> { g, num, time }
+
+  function svgEl(tag, attrs, parent) {
+    var e = document.createElementNS(SVGNS, tag);
+    for (var k in attrs) e.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+
+  function buildMap() {
+    var svg = el("map");
+    if (svg.getAttribute("data-built")) return;
+    svg.setAttribute("data-built", "1");
+    var room = svgEl("g", { class: "room" }, svg);
+    // walls and fixtures (simplified from the floor plan)
+    svgEl("path", { d: "M58 1708 V22 H1944 V1510 M1046 1500 H1880 M1046 1500 V1520 M1046 1590 V1708 H912 M870 1708 H58 M1222 1500 V1708", class: "wall" }, room);
+    svgEl("rect", { x: 1130, y: 970, width: 48, height: 518, class: "fixture" }, room);
+    svgEl("text", { x: 1154, y: 1230, class: "flabel", transform: "rotate(-90 1154 1230)" }, room).textContent = "WALL";
+    svgEl("rect", { x: 1052, y: 747, width: 174, height: 56, class: "console" }, room);
+    svgEl("rect", { x: 993, y: 803, width: 44, height: 147, class: "console" }, room);
+    svgEl("rect", { x: 1253, y: 803, width: 44, height: 147, class: "console" }, room);
+    svgEl("text", { x: 1139, y: 725, class: "flabel" }, room).textContent = "Monitoring console";
+    svgEl("rect", { x: 629, y: 1253, width: 216, height: 70, class: "furn" }, room);
+    svgEl("rect", { x: 155, y: 1226, width: 171, height: 54, class: "furn2" }, room);
+    svgEl("text", { x: 240, y: 1260, class: "flabel" }, room).textContent = "Shelves";
+    svgEl("rect", { x: 78, y: 1270, width: 54, height: 127, class: "furn2" }, room);
+    svgEl("rect", { x: 70, y: 1415, width: 140, height: 82, class: "furn2" }, room);
+    svgEl("text", { x: 140, y: 1462, class: "flabel" }, room).textContent = "Filing";
+    svgEl("path", { d: "M322 1460 H746 V1503 H738 V1697 H121 V1668 H684 V1503 H322 Z", class: "furn2" }, room);
+    svgEl("text", { x: 540, y: 1490, class: "flabel" }, room).textContent = "Front desk";
+    svgEl("circle", { cx: 377, cy: 1590, r: 55, class: "furn2" }, room);
+    svgEl("text", { x: 1080, y: 1650, class: "flabel accent", transform: "rotate(-90 1080 1650)" }, room).textContent = "ENTRANCE";
+    svgEl("text", { x: 1130, y: 1760, class: "flabel" }, room).textContent = "HALLWAY";
+
+    var seats = svgEl("g", { class: "seats" }, svg);
+    Object.keys(MAP_C).forEach(function (n) {
+      var p = MAP_C[n], id = n + "C";
+      var g = svgEl("g", { class: "mseat c open", transform: "translate(" + p[0] + " " + p[1] + ")" }, seats);
+      svgEl("rect", { x: -52, y: -34, width: 104, height: 68, rx: 4, transform: "rotate(" + p[2] + ")" }, g);
+      addSeatText(g, id, n, 0, 36);
+    });
+    Object.keys(MAP_T).forEach(function (n) {
+      var p = MAP_T[n], id = n + "T";
+      var g = svgEl("g", { class: "mseat t open", transform: "translate(" + p[0] + " " + p[1] + ")" }, seats);
+      if (p[2] === "c") svgEl("circle", { r: 46 }, g);
+      else svgEl("rect", { x: -37, y: -73, width: 74, height: 146, rx: 4 }, g);
+      addSeatText(g, id, n, 0, 38);
+    });
+  }
+
+  function addSeatText(g, id, n, y, size) {
+    var num = svgEl("text", { y: y - 8, class: "mnum", "font-size": size }, g);
+    num.textContent = n;
+    if (SEAT_BADGES[id]) {
+      var bd = svgEl("text", { x: id.slice(-1) === "T" ? 0 : -34, y: id.slice(-1) === "T" ? y - 46 : y - 18, class: "mbadge" }, g);
+      bd.textContent = SEAT_BADGES[id];
+    }
+    var time = svgEl("text", { y: y + 22, class: "mtime" }, g);
+    var title = svgEl("title", {}, g);
+    title.textContent = id;
+    g.addEventListener("click", function () { if (taken[id]) askRelease(id); });
+    mapSeats[id] = { g: g, time: time, title: title, kind: id.slice(-1).toLowerCase() };
+  }
+
+  // Short status text for a seat on the map, plus its color class
+  function seatStatus(id, now) {
+    var t = taken[id];
+    if (!t) return { cls: "open", text: "" };
+    if (t.due) {
+      var due = new Date(t.due), left = Math.ceil((due - now) / 60000);
+      if (left < 0) return { cls: "ov", text: "+" + shortMin(-left), left: left, due: due };
+      return { cls: left <= WARN_MIN ? "wa" : "ok", text: shortMin(left), left: left, due: due };
+    }
+    var inMin = Math.max(0, Math.floor((now - new Date(t.since)) / 60000));
+    return { cls: "el", text: shortMin(inMin), since: new Date(t.since) };
+  }
+  function shortMin(m) { return m < 60 ? m + "m" : Math.floor(m / 60) + "h" + ("0" + (m % 60)).slice(-2); }
+
+  function drawMap(now) {
+    buildMap();
+    var soon = [];
+    Object.keys(mapSeats).forEach(function (id) {
+      var ms = mapSeats[id], st = seatStatus(id, now);
+      ms.g.setAttribute("class", "mseat " + ms.kind + " " + st.cls + (taken[id] ? " busy" : ""));
+      ms.time.textContent = st.text;
+      ms.title.textContent = id + (taken[id] ? " · click to release if stuck" : " · open");
+      if (taken[id]) soon.push({ id: id, st: st });
+    });
+    // side list: soonest due first, then elapsed-only seats
+    soon.sort(function (a, b) {
+      var A = a.st.left === undefined ? 1e9 : a.st.left, Bv = b.st.left === undefined ? 1e9 : b.st.left;
+      return A - Bv;
+    });
+    var list = el("soonList");
+    var frag = document.createDocumentFragment();
+    soon.forEach(function (s) {
+      var row = document.createElement("div");
+      row.className = "srow " + s.st.cls;
+      var when = s.st.due ? "due " + clockTime(s.st.due) : "since " + clockTime(s.st.since);
+      row.innerHTML = "<b>" + s.id + "</b><span>" + (s.st.cls === "ov" ? s.st.text + " over" : s.st.cls === "el" ? s.st.text + " in" : s.st.text + " left") +
+                      "</span><small>" + when + "</small>";
+      frag.appendChild(row);
+    });
+    if (!soon.length) { var e = document.createElement("div"); e.className = "sempty"; e.textContent = "No one checked in"; frag.appendChild(e); }
+    list.replaceChildren(frag);
+  }
+
+  /* ---------------- Map / grid switch ---------------- */
+  var view = params.get("view") || store("tpcBoardView") || "map";
+  function applyView() {
+    el("mapView").classList.toggle("hidden", view !== "map");
+    el("gridView").classList.toggle("hidden", view !== "grid");
+    el("viewBtn").textContent = view === "map" ? "Grid view" : "Map view";
+  }
+  el("viewBtn").onclick = function () {
+    view = view === "map" ? "grid" : "map";
+    store("tpcBoardView", view);
+    applyView();
+    draw();
+  };
+
+  /* ---------------- Release a stuck seat ---------------- */
+  var releasing = "";
+  function askRelease(id) {
+    releasing = id;
+    el("cTitle").textContent = "Release " + id + "?";
+    el("cMsg").textContent = "";
+    el("confirm").classList.remove("hidden");
+  }
+  el("noBtn").onclick = function () { el("confirm").classList.add("hidden"); };
+  el("yesBtn").onclick = function () {
+    var url = cfg.api + "?action=forcerelease&key=" + encodeURIComponent(cfg.key) +
+              "&seat=" + encodeURIComponent(releasing) + "&token=board&t=" + Date.now();
+    el("cMsg").textContent = "Releasing…";
+    fetch(url).then(function (r) { return r.json(); }).then(function (r) {
+      if (!r.ok) throw new Error(r.error);
+      taken = r.taken || {};
+      el("confirm").classList.add("hidden");
+      draw();
+    }).catch(function () { el("cMsg").textContent = "Couldn't reach the seat tracker. Try again."; });
+  };
 
   /* ---------------- Setup screen ---------------- */
   function showSetup(msg) {
@@ -211,6 +445,7 @@
   function startBoard() {
     el("setup").classList.add("hidden");
     el("board").classList.remove("hidden");
+    applyView();
     el("warnLabel").textContent = "Under " + WARN_MIN + " min";
     el("warnLegend").textContent = "Under " + WARN_MIN + " min";
     draw();
