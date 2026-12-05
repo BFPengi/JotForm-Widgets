@@ -35,6 +35,8 @@
   #timeMenu, #pickMenu { flex: 0 0 100%; }
   .tchoice { background: #fff; color: #00838f; border: 2px solid #00838f; }
   .tchoice.on { background: #00838f; color: #fff; }
+  .mchoice { background: #fff; color: #6a1b9a; border: 2px solid #6a1b9a; min-width: 48px; }
+  .mchoice.on { background: #6a1b9a; color: #fff; }
   .secLabel { font-size: 12px; font-weight: bold; color: #444; width: 100%; margin-top: 4px; }
   #qeLink { background: none; color: #1565c0; text-decoration: underline; padding: 0; font-weight: normal; font-size: 12px; margin: 2px 0 0 2px; }
   #quick { border: 1px solid #ddd; border-radius: 8px; padding: 10px; margin-top: 6px; background: #fafafa; font-size: 13px; }
@@ -46,7 +48,7 @@
   #qMsg { color: #c62828; font-size: 12px; }
   #quick .qclear { background: none; color: #1565c0; text-decoration: underline; padding: 0; font-weight: normal; font-size: 12px; }
   #quick select { font-size: 14px; padding: 5px; border: 1px solid #bbb; border-radius: 6px; }
-  #customMin { width: 70px; font-size: 14px; padding: 6px; border: 1px solid #bbb; border-radius: 6px; }
+  .customMin { width: 70px; font-size: 14px; padding: 6px; border: 1px solid #bbb; border-radius: 6px; }
   .save   { background: #2e7d32; }
   .cancel { background: #9e9e9e; }
   .menu input[type=datetime-local] { font-size: 14px; padding: 6px; border: 1px solid #bbb; border-radius: 6px; }
@@ -136,7 +138,7 @@
   <div class="qrow"><span>Check in</span><input type="datetime-local" id="qIn"><select id="qInBy" class="qby" title="Checked in by"></select><button type="button" class="link qclear" data-for="qIn">clear</button></div>
   <div class="qrow"><span>Check out</span><input type="datetime-local" id="qOut"><select id="qOutBy" class="qby" title="Checked out by"></select><button type="button" class="link qclear" data-for="qOut">clear</button></div>
   <div class="qrow"><span>Seat</span><input type="text" id="qSeat" placeholder="26C or 3T" style="width:90px;text-transform:uppercase"></div>
-  <div class="qrow"><span>Allowed min</span><input type="number" id="qMin" min="0" placeholder="none" style="width:90px"></div>
+  <div class="qrow"><span>Allowed min</span><input type="number" id="qMin" min="0" placeholder="none" style="width:90px"><select id="qMult" title="Extended time"></select><span id="qTotal" style="color:#555;font-size:12px"></span></div>
   <div class="qrow" id="qRemRow"><span>Reminders</span><span class="qchips" id="qRem"></span></div>
   <div class="qrow">
     <button type="button" class="done" id="qSave">Save</button>
@@ -180,7 +182,8 @@
     seatApi: "",           // Google Apps Script web app URL; empty = seat feature off
     seatKey: "",
     autoSeat: false,       // open the seat chart as soon as an un-checked-in entry loads
-    timeOptions: [60, 90, 120, 150, 180]   // allowed-time buttons, in minutes ("off" = no time step)
+    timeOptions: [60, 90, 120, 150, 180],  // exam-length buttons, in minutes ("off" = no time step)
+    multipliers: [1, 1.5, 2]               // extended-time buttons
   };
   var allowed = 0;         // allowed minutes for this student (0 = no limit / not set)
 
@@ -232,6 +235,12 @@
     cfg.seatKey = setting("seatKey");
     cfg.autoSeat = /^(yes|y|true|on|1)$/i.test(setting("autoSeat"));
     var to = setting("timeOptions");
+    var mu = setting("multipliers");
+    if (mu) {
+      var list = mu.split(/[\s,x×]+/i).map(Number).filter(function (n) { return n > 0; });
+      if (list.indexOf(1) < 0) list.unshift(1);
+      cfg.multipliers = list;
+    }
     if (/^(off|no|none|false|0)$/i.test(to)) cfg.timeOptions = [];
     else if (to) cfg.timeOptions = to.split(/[\s,]+/).map(Number).filter(function (n) { return n > 0; });
     cfg.staff = setting("staff")
@@ -328,13 +337,36 @@
   }
   function dueText() { var d = dueDate(); return d ? formatDate(d, "h:mm a") : ""; }
 
+  // Row of extended-time chips (×1, ×1.5, ×2). onChange(mult) runs when one is tapped.
+  function multRow(container, onChange) {
+    var chips = [];
+    cfg.multipliers.forEach(function (x) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "mchoice" + (x === 1 ? " on" : "");
+      b.textContent = "×" + x;
+      b.onclick = function () {
+        chips.forEach(function (c) { c.classList.toggle("on", c === b); });
+        onChange(x);
+      };
+      chips.push(b);
+      container.appendChild(b);
+    });
+  }
+
+  // "120 → 2:46 pm" style label for a time button
+  function dueAfter(min) {
+    var start = times.in ? parseShown(times.in) : new Date();
+    return formatDate(new Date(start.getTime() + min * 60000), "h:mm a");
+  }
+
   function inPart() { return cfg.inLabel + (seat ? " " + seat : "") + ": " + times.in; }
 
   function resultText() {
     var parts = [];
     if (times.out) parts.push("🟢 " + cfg.outLabel + ": " + times.out);
     if (times.in)  parts.push(times.out ? inPart() : "🔴" + inPart());
-    if (times.in && allowed) parts.push("Due " + dueText() + " (" + allowed + " min)");
+    if (times.in && allowed) parts.push("Due " + dueText());
     if (times.in || times.out) {
       reminders.forEach(function (r) { parts.push(times.out ? "✓" + r : r); });
     }
@@ -349,7 +381,7 @@
   }
 
   function render() {
-    el("inTime").textContent  = times.in;
+    el("inTime").textContent  = times.in + (allowed && times.in ? "  ·  due " + dueText() : "");
     el("outTime").textContent = times.out;
     // OUT row note: pending reminder before check-out, checked-off reminder after
     var note = el("outNote");
@@ -608,22 +640,33 @@
     var m = el("pickMenu");
     m.innerHTML = "";
     function label(t) { var x = document.createElement("span"); x.className = "secLabel"; x.textContent = t; m.appendChild(x); }
-    var timeBtns = [], other;
+    var timeBtns = [], other, mult = 1;
+    function relabel() {
+      timeBtns.forEach(function (x) {
+        var n = +x.getAttribute("data-min");
+        x.textContent = n + (mult !== 1 ? " ×" + mult : "") + " → " + dueAfter(Math.round(n * mult));
+      });
+    }
     if (hasTime) {
-      label("Allowed time (minutes, with any extended time)");
+      if (cfg.multipliers.length > 1) {
+        label("Extended time");
+        multRow(m, function (x) { mult = x; relabel(); });
+      }
+      label("Exam length (minutes)");
       cfg.timeOptions.forEach(function (n) {
         var b = document.createElement("button");
-        b.type = "button"; b.className = "tchoice"; b.textContent = n;
+        b.type = "button"; b.className = "tchoice"; b.textContent = n + " → " + dueAfter(n);
+        b.setAttribute("data-min", n);
         b.onclick = function () {
           pickedMin = (pickedMin === n) ? null : n;
           other.value = "";
-          timeBtns.forEach(function (x) { x.classList.toggle("on", +x.textContent === pickedMin); });
+          timeBtns.forEach(function (x) { x.classList.toggle("on", +x.getAttribute("data-min") === pickedMin); });
           noLimit.classList.toggle("on", false);
         };
         timeBtns.push(b); m.appendChild(b);
       });
       other = document.createElement("input");
-      other.type = "number"; other.id = "customMin"; other.min = "1"; other.placeholder = "Other";
+      other.type = "number"; other.className = "customMin"; other.min = "1"; other.placeholder = "Other";
       other.oninput = function () {
         pickedMin = +other.value > 0 ? Math.round(+other.value) : null;
         timeBtns.forEach(function (x) { x.classList.remove("on"); });
@@ -660,7 +703,7 @@
       if (hasTime && pickedMin === null) { warn.textContent = "Pick the allowed time, or No limit."; resize(); return; }
       reminders = cfg.reminders.filter(function (o) { return picked.indexOf(o) > -1; });
       confirmed = [];
-      if (hasTime) setAllowed(pickedMin, true); else { hideAllMenus(); save(); }
+      if (hasTime) setAllowed(Math.round(pickedMin * mult), true); else { hideAllMenus(); save(); }
     };
     m.appendChild(done);
     m.appendChild(warn);
@@ -680,22 +723,36 @@
 
   function showTimeChoices(cancelable) {
     var m = el("timeMenu");
-    m.innerHTML = '<span class="prompt">Allowed time (minutes, with any extended time):</span>';
+    var mult = 1, btns = [];
+    m.innerHTML = "";
+    if (cfg.multipliers.length > 1) {
+      m.insertAdjacentHTML("beforeend", '<span class="secLabel">Extended time</span>');
+      multRow(m, function (x) {
+        mult = x;
+        btns.forEach(function (b) {
+          var n = +b.getAttribute("data-min");
+          b.textContent = n + (mult !== 1 ? " ×" + mult : "") + " → " + dueAfter(Math.round(n * mult));
+        });
+      });
+    }
+    m.insertAdjacentHTML("beforeend", '<span class="secLabel">Exam length (minutes)</span>');
     cfg.timeOptions.forEach(function (n) {
       var b = document.createElement("button");
       b.type = "button";
       b.className = "tchoice";
-      b.textContent = n;
-      b.onclick = function () { setAllowed(n, cancelable); };
+      b.setAttribute("data-min", n);
+      b.textContent = n + " → " + dueAfter(n);
+      b.onclick = function () { setAllowed(Math.round(n * mult), cancelable); };
+      btns.push(b);
       m.appendChild(b);
     });
     var inp = document.createElement("input");
-    inp.type = "number"; inp.id = "customMin"; inp.min = "1"; inp.placeholder = "Other";
-    if (allowed && cfg.timeOptions.indexOf(allowed) < 0) inp.value = allowed;
+    inp.type = "number"; inp.className = "customMin"; inp.min = "1"; inp.placeholder = "Other";
+    if (allowed && cfg.timeOptions.indexOf(allowed) < 0) inp.value = allowed;   // current total (set ×1 to keep it)
     m.appendChild(inp);
     var set = document.createElement("button");
     set.type = "button"; set.className = "done"; set.textContent = "Set";
-    set.onclick = function () { var n = Math.round(+inp.value); if (n > 0) setAllowed(n, cancelable); };
+    set.onclick = function () { var n = +inp.value; if (n > 0) setAllowed(Math.round(n * mult), cancelable); };
     m.appendChild(set);
     var none = document.createElement("button");
     none.type = "button"; none.className = "none"; none.textContent = "No limit";
@@ -798,6 +855,13 @@
     fillBy("qOutBy", times.out ? initialsOf(times.out) : staff);
     el("qSeat").value = seat;
     el("qMin").value = allowed || "";
+    var qm = el("qMult"); qm.innerHTML = "";
+    cfg.multipliers.forEach(function (x) {
+      var o = document.createElement("option"); o.value = x; o.textContent = "×" + x; qm.appendChild(o);
+    });
+    qm.value = "1";
+    qm.style.display = cfg.multipliers.length > 1 ? "" : "none";
+    showQTotal();
     qPicked = reminders.slice();
     var box = el("qRem"); box.innerHTML = "";
     var opts = cfg.reminders.slice();
@@ -836,6 +900,13 @@
     sel.style.display = cfg.staff.length ? "" : "none";
   }
 
+  function showQTotal() {
+    var n = +el("qMin").value || 0, x = +el("qMult").value || 1;
+    el("qTotal").textContent = (n && x !== 1) ? "= " + Math.round(n * x) + " min" : "";
+  }
+  el("qMin").oninput = showQTotal;
+  el("qMult").onchange = showQTotal;
+
   function closeQuick() { el("quick").classList.add("hidden"); resize(); }
 
   function qMsg(t) { el("qMsg").textContent = t; resize(); }
@@ -852,7 +923,7 @@
     if (needStaff()) return;
     var inV = el("qIn").value, outV = el("qOut").value;
     var newSeat = el("qSeat").value.trim().toUpperCase();
-    var newMin = Math.max(0, Math.round(+el("qMin").value || 0));
+    var newMin = Math.max(0, Math.round((+el("qMin").value || 0) * (+el("qMult").value || 1)));
     if (!inV && outV) return qMsg("Add a check-in time too.");
     if (inV && outV && new Date(outV) < new Date(inV)) return qMsg("Check out is earlier than check in.");
     if (newSeat && seatList().indexOf(newSeat) < 0) return qMsg(newSeat + " isn't a seat. Use 1C–59C or 1T–12T.");
@@ -1039,18 +1110,29 @@
   function restoreBullets(saved) {
     var inRe  = new RegExp("^(?:" + esc(cfg.inLabel) + "|IN)(?:\\s+(\\S+))?\\s*:\\s*(.*)$", "i");
     var outRe = new RegExp("^(?:" + esc(cfg.outLabel) + "|OUT)\\s*:\\s*(.*)$", "i");
-    var pend = [], done = [];
+    var pend = [], done = [], dueSeg = "";
     saved.split("•").forEach(function (raw) {
       var seg = raw.replace(/^[\s🔴🟢]+/, "").trim();
       if (!seg) return;
       var m;
       if ((m = seg.match(outRe))) times.out = m[1].trim();
       else if ((m = seg.match(inRe))) { seat = (m[1] || "").toUpperCase(); times.in = m[2].trim(); seatToken = seat ? times.in : ""; }
-      else if (/^Due\b/.test(seg)) { var mm = seg.match(/\((\d+)\s*min\)/); allowed = mm ? +mm[1] : 0; }
+      else if (/^Due\b/.test(seg)) { var mm = seg.match(/\((\d+)\s*min\)/); allowed = mm ? +mm[1] : 0; dueSeg = seg; }
       else if (seg.charAt(0) === "✓") done.push(seg.slice(1).trim());
       else pend.push(seg);
     });
     reminders = done.length ? done : pend;
+    // "Due 2:46 pm" (no minutes saved): work the allowed minutes out from the check-in time
+    if (dueSeg && !allowed && times.in) {
+      var dt = dueSeg.match(/(\d{1,2}):(\d{2})\s*([ap])/i);
+      if (dt) {
+        var start = parseShown(times.in);
+        var due = new Date(start);
+        due.setHours((+dt[1]) % 12 + (dt[3].toLowerCase() === "p" ? 12 : 0), +dt[2], 0, 0);
+        if (due < start) due.setDate(due.getDate() + 1);
+        allowed = Math.round((due - start) / 60000);
+      }
+    }
     confirmed = [];
     save();
   }
