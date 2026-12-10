@@ -72,6 +72,8 @@
   .mseat.el rect, .mseat.el circle { fill: #a9c8f2; stroke: #164a8a; stroke-width: 4; }
   @keyframes mpulse { 50% { stroke-width: 10; } }
   .mseat.busy { cursor: pointer; }
+  .mseat.unsaved rect, .mseat.unsaved circle { stroke-dasharray: 10 6; stroke: #6b2fb3 !important; }
+  .mseat .mflag { font: bold 15px Arial, sans-serif; text-anchor: middle; fill: #6b2fb3; }
   .mnum { font: bold 30px Arial, sans-serif; text-anchor: middle; dominant-baseline: middle; fill: #111; }
   .mseat.open .mnum { fill: #333; }
   .mbadge { font-size: 16px; text-anchor: end; dominant-baseline: middle; }
@@ -150,6 +152,7 @@
       <span><i style="background:var(--ov-bg);border-color:var(--ov-line)"></i>Over time</span>
       <span><i style="background:var(--el-bg);border-color:var(--el-line)"></i>No time limit set (time elapsed)</span>
       <span><i style="background:#fff;border-color:var(--line)"></i>Open</span>
+      <span>Dashed purple + UNSAVED = seat picked but the entry was never saved</span>
       <span>Click a taken seat to release it if it's stuck</span>
       <span>🔍 magnifier &nbsp; ↕ height adjustable &nbsp; 👁 hi-vis keyboard &nbsp; 🖨 scanner</span>
     </div>
@@ -173,7 +176,8 @@
   // Closing: 2:00 pm Friday and Saturday, 5:00 pm other days.
   // Override in the address, e.g. room-board.html?closing=Fri 2pm, Sat 2pm, 5pm
   var CLOSE = { def: [17, 0], 5: [14, 0], 6: [14, 0] };
-  var CLOSE_WARN_MIN = 30;     // header turns yellow this many minutes before closing
+  var CLOSE_WARN_MIN = 30;
+  var UNSAVED_GRACE_MIN = 3;   // flag a seat as UNSAVED if its entry still isn't saved after this many minutes     // header turns yellow this many minutes before closing
   function closingFor(d) {
     var hm = CLOSE[d.getDay()] || CLOSE.def;
     var c = new Date(d);
@@ -383,10 +387,11 @@
       bd.textContent = SEAT_BADGES[id];
     }
     var time = svgEl("text", { y: 18, class: "mtime" }, g);
+    var flag = svgEl("text", { y: h / 2 - 8, class: "mflag" }, g);
     var title = svgEl("title", {}, g);
     title.textContent = id;
     g.addEventListener("click", function () { if (taken[id]) askRelease(id); });
-    mapSeats[id] = { g: g, time: time, title: title, kind: id.slice(-1).toLowerCase() };
+    mapSeats[id] = { g: g, time: time, flag: flag, title: title, kind: id.slice(-1).toLowerCase() };
   }
 
   // Short status text for a seat on the map, plus its color class
@@ -413,8 +418,11 @@
     var soon = [];
     Object.keys(mapSeats).forEach(function (id) {
       var ms = mapSeats[id], st = seatStatus(id, now);
-      ms.g.setAttribute("class", "mseat " + ms.kind + " " + st.cls + (taken[id] ? " busy" : ""));
+      var unsaved = taken[id] && taken[id].saved === false && (now - new Date(taken[id].since)) > UNSAVED_GRACE_MIN * 60000;
+      ms.g.setAttribute("class", "mseat " + ms.kind + " " + st.cls + (taken[id] ? " busy" : "") + (unsaved ? " unsaved" : ""));
       ms.time.textContent = st.text;
+      ms.flag.textContent = unsaved ? "UNSAVED" : "";
+      if (taken[id]) st.unsaved = unsaved;
       ms.title.textContent = id + (taken[id] ? " · click to release if stuck" : " · open");
       if (taken[id]) soon.push({ id: id, st: st });
     });
@@ -429,6 +437,7 @@
       var row = document.createElement("div");
       row.className = "srow " + s.st.cls;
       var when = s.st.due ? "due " + clockTime(s.st.due) + (s.st.closing ? " · closing" : "") : "since " + clockTime(s.st.since);
+      if (s.st.unsaved) when = "⚠ entry not saved · " + when;
       row.innerHTML = "<b>" + s.id + "</b><span>" + (s.st.cls === "ov" ? s.st.text + " over" : s.st.cls === "el" ? s.st.text + " in" : s.st.text + " left") +
                       "</span><small>" + when + "</small>";
       frag.appendChild(row);

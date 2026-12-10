@@ -70,6 +70,8 @@
   .hidden { display: none !important; }
   #closeWarn { margin: -2px 0 6px 2px; padding: 6px 9px; border-radius: 6px; font-size: 12px; font-weight: bold;
                background: #fff4d6; color: #7a5200; border: 1px solid #f0c75e; }
+  #unsavedWarn { margin: -2px 0 6px 2px; padding: 6px 9px; border-radius: 6px; font-size: 12px;
+                 background: #e8f0fb; color: #164a8a; border: 1px solid #9dbbe6; }
   #closeWarn.bad { background: #fde7ea; color: #9b1630; border-color: #ef8a9b; }
   /* ---- seats ---- */
   #seatRow { margin: 0 0 6px 2px; font-size: 14px; color: #333; }
@@ -150,6 +152,7 @@
   </div>
 </div>
 
+<div id="unsavedWarn" class="hidden">⚠ Not saved yet. Click <b>Submit</b> / <b>Update</b> on this entry to save the check-in.</div>
 <div id="closeWarn" class="hidden"></div>
 
 <div id="seatRow">
@@ -416,6 +419,25 @@
     return parts.join(" • ");
   }
 
+  /* ---------- Unsaved reminder ----------
+     Picking a seat holds it on the tracker right away, but the Jotform entry
+     only keeps it once staff click Submit / Update. Until then, show a banner. */
+  var savedValue = "";      // what the entry held when it was opened (or last submitted)
+
+  function renderUnsaved() {
+    var dirty = resultText() !== savedValue;
+    el("unsavedWarn").classList.toggle("hidden", !dirty);
+  }
+
+  // Tell the tracker this entry's seat is saved. keepalive lets it finish while the page closes.
+  function confirmSeat() {
+    if (!seatOn() || !seat || !times.in || times.out) return;
+    var url = cfg.seatApi + "?action=confirm&key=" + encodeURIComponent(cfg.seatKey) +
+              "&token=" + encodeURIComponent(seatToken || times.in) +
+              "&seat=" + encodeURIComponent(seat) + "&t=" + Date.now();
+    try { fetch(url, { keepalive: true }).catch(function () {}); } catch (e) {}
+  }
+
   /* ---------- Closing alert ---------- */
   function renderCloseWarn() {
     var w = el("closeWarn"), msg = "", bad = false;
@@ -447,6 +469,7 @@
   function render() {
     el("inTime").textContent  = times.in + (allowed && times.in ? "  ·  due " + dueText() + (dueCapped() ? " (closing)" : "") : "");
     renderCloseWarn();
+    renderUnsaved();
     el("outTime").textContent = times.out;
     // OUT row note: pending reminder before check-out, checked-off reminder after
     var note = el("outNote");
@@ -613,6 +636,7 @@
             (seatId ? "&seat=" + encodeURIComponent(seatId) : "") +
             (extra && extra.newToken ? "&newToken=" + encodeURIComponent(extra.newToken) : "") +
             (extra && extra.due !== undefined ? "&due=" + encodeURIComponent(extra.due) : "") +
+            (action === "assign" ? "&pending=1" : "") +
             "&t=" + Date.now();
     return fetch(cfg.seatApi + q).then(function (r) { return r.json(); });
   }
@@ -1236,10 +1260,15 @@
     loadSettings();
     renderStaff();
     restore(data && data.value);
+    savedValue = resultText();
     render();
+    confirmSeat();
     if (cfg.autoSeat && seatOn() && !times.in) openSeatPanel("checkin");
 
     JFCustomWidget.subscribe("submit", function () {
+      confirmSeat();
+      savedValue = resultText();
+      renderUnsaved();
       JFCustomWidget.sendSubmit({
         valid: !!(times.in || times.out),
         value: resultText()
