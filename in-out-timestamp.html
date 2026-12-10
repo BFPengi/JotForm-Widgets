@@ -71,7 +71,9 @@
   #closeWarn { margin: -2px 0 6px 2px; padding: 6px 9px; border-radius: 6px; font-size: 12px; font-weight: bold;
                background: #fff4d6; color: #7a5200; border: 1px solid #f0c75e; }
   #unsavedWarn { margin: -2px 0 6px 2px; padding: 6px 9px; border-radius: 6px; font-size: 12px;
-                 background: #e8f0fb; color: #164a8a; border: 1px solid #9dbbe6; }
+                 background: #fff4d6; color: #7a5200; border: 1px solid #f0c75e; }
+  #unsavedWarn.info { background: #e8f0fb; color: #164a8a; border-color: #9dbbe6; }
+  #unsavedWarn.ok { background: #e7f4ea; color: #1b5e20; border-color: #9ccfa6; }
   #closeWarn.bad { background: #fde7ea; color: #9b1630; border-color: #ef8a9b; }
   /* ---- seats ---- */
   #seatRow { margin: 0 0 6px 2px; font-size: 14px; color: #333; }
@@ -241,6 +243,7 @@
     cfg.seatApi = setting("seatApi");
     cfg.seatKey = setting("seatKey");
     cfg.autoSeat = /^(yes|y|true|on|1)$/i.test(setting("autoSeat"));
+    cfg.autoSave = !/^(no|n|false|off|0)$/i.test(setting("autoSave"));
     var to = setting("timeOptions");
     var cl = setting("closing");
     if (cl) CLOSE = parseClosing(cl);
@@ -425,8 +428,14 @@
   var savedValue = "";      // what the entry held when it was opened (or last submitted)
 
   function renderUnsaved() {
-    var dirty = resultText() !== savedValue;
-    el("unsavedWarn").classList.toggle("hidden", !dirty);
+    var w = el("unsavedWarn"), dirty = resultText() !== savedValue;
+    if (saveState === "saving") { w.className = "info"; w.textContent = "Saving…"; return; }
+    if (saveState === "saved" && !dirty) { w.className = "ok"; w.textContent = "✓ Saved"; return; }
+    if (!dirty) { w.className = "hidden"; return; }
+    w.className = "";
+    w.innerHTML = saveState === "failed"
+      ? "⚠ Couldn't save automatically (" + lastSaveError.replace(/[<>&]/g, "") + "). Click <b>Submit</b> / <b>Update</b> to save."
+      : "⚠ Not saved yet. Click <b>Submit</b> / <b>Update</b> on this entry to save the check-in.";
   }
 
   // Tell the tracker this entry's seat is saved. keepalive lets it finish while the page closes.
@@ -515,7 +524,46 @@
   function save() {
     render();
     if (window.JFCustomWidget) JFCustomWidget.sendData({ value: resultText() });
+    scheduleAutoSave();
   }
+
+  /* ---------- Auto-save ----------
+     When the entry already exists (opened from Tables), the seat tracker writes this
+     field straight into the Jotform submission, so nobody has to click Update. */
+  var ctx = { sid: "", qid: "", formID: "" };      // filled in from Jotform's "ready" message
+  var autoTimer = null, saveState = "";            // "", "saving", "saved", "failed"
+
+  var loaded = false;                              // true once the entry's saved value has been read
+  function canAutoSave() { return loaded && seatOn() && cfg.autoSave && !!ctx.sid && !!ctx.qid; }
+
+  function scheduleAutoSave() {
+    if (!canAutoSave()) return;
+    clearTimeout(autoTimer);
+    if (resultText() === savedValue) return;
+    saveState = "saving"; renderUnsaved();
+    autoTimer = setTimeout(autoSave, 1200);        // wait for quick follow-up taps, then save once
+  }
+
+  function autoSave() {
+    var value = resultText();
+    var url = cfg.seatApi + "?action=save&key=" + encodeURIComponent(cfg.seatKey) +
+              "&sid=" + encodeURIComponent(ctx.sid) + "&qid=" + encodeURIComponent(ctx.qid) +
+              "&formID=" + encodeURIComponent(ctx.formID) +
+              "&value=" + encodeURIComponent(value) + "&t=" + Date.now();
+    fetch(url, { keepalive: true }).then(function (r) { return r.json(); }).then(function (r) {
+      if (!r.ok) throw new Error(r.error || "error");
+      savedValue = value;
+      saveState = "saved";
+      confirmSeat();
+      renderUnsaved();
+      setTimeout(function () { if (saveState === "saved") { saveState = ""; renderUnsaved(); } }, 2500);
+    }).catch(function (e) {
+      saveState = "failed";
+      lastSaveError = String(e && e.message || e);
+      renderUnsaved();
+    });
+  }
+  var lastSaveError = "";
 
   function showMenu(id, hideTimeId) {
     hideAllMenus();
@@ -724,62 +772,63 @@
   function showCheckinDetails() {
     var hasTime = cfg.timeOptions.length > 0, hasRem = cfg.reminders.length > 0;
     if (!hasTime && !hasRem) return;
-    pickCancelable = false;
-    var pickedMin = null, picked = [];
+    pickCancelable = true;            // optional: tapping IN or Done closes it
     var m = el("pickMenu");
     m.innerHTML = "";
     function label(t) { var x = document.createElement("span"); x.className = "secLabel"; x.textContent = t; m.appendChild(x); }
-    var timeBtns = [], other, mult = 1;
-    function relabel() {
+    var timeBtns = [], other, noLimit, mult = 1, base = 0;   // base = exam length picked (0 = no limit)
+
+    function paintTime() {
       timeBtns.forEach(function (x) {
         var n = +x.getAttribute("data-min");
         x.textContent = n + (mult !== 1 ? " ×" + mult : "") + " → " + dueAfter(Math.round(n * mult));
+        x.classList.toggle("on", n === base && !other.value);
       });
+      noLimit.classList.toggle("on", !base);
     }
+    // Apply the current choice right away: save the entry and update the tracker/board
+    function applyTime() {
+      allowed = base ? Math.round(base * mult) : 0;
+      save();
+      if (seat && seatOn() && !times.out) api("settime", seat, seatToken || times.in, { due: dueISO() }).catch(function () {});
+      paintTime();
+    }
+
     if (hasTime) {
       if (cfg.multipliers.length > 1) {
         label("Extended time");
-        multRow(m, function (x) { mult = x; relabel(); });
+        multRow(m, function (x) { mult = x; if (base) applyTime(); else paintTime(); });
       }
-      label("Exam length (minutes)");
+      label("Exam length (minutes) · leave on No limit to count up");
       cfg.timeOptions.forEach(function (n) {
         var b = document.createElement("button");
-        b.type = "button"; b.className = "tchoice"; b.textContent = n + " → " + dueAfter(n);
+        b.type = "button"; b.className = "tchoice";
         b.setAttribute("data-min", n);
-        b.onclick = function () {
-          pickedMin = (pickedMin === n) ? null : n;
-          other.value = "";
-          timeBtns.forEach(function (x) { x.classList.toggle("on", +x.getAttribute("data-min") === pickedMin); });
-          noLimit.classList.toggle("on", false);
-        };
+        b.onclick = function () { other.value = ""; base = (base === n) ? 0 : n; applyTime(); };
         timeBtns.push(b); m.appendChild(b);
       });
       other = document.createElement("input");
       other.type = "number"; other.className = "customMin"; other.min = "1"; other.placeholder = "Other";
-      other.oninput = function () {
-        pickedMin = +other.value > 0 ? Math.round(+other.value) : null;
-        timeBtns.forEach(function (x) { x.classList.remove("on"); });
-        noLimit.classList.remove("on");
-      };
+      other.onchange = function () { base = +other.value > 0 ? Math.round(+other.value) : 0; applyTime(); };
       m.appendChild(other);
-      var noLimit = document.createElement("button");
+      noLimit = document.createElement("button");
       noLimit.type = "button"; noLimit.className = "tchoice"; noLimit.textContent = "No limit";
-      noLimit.onclick = function () {
-        pickedMin = 0; other.value = "";
-        timeBtns.forEach(function (x) { x.classList.remove("on"); });
-        noLimit.classList.add("on");
-      };
+      noLimit.onclick = function () { other.value = ""; base = 0; applyTime(); };
       m.appendChild(noLimit);
+      paintTime();
     }
     if (hasRem) {
       label("Check-out reminders (tap all that apply)");
       cfg.reminders.forEach(function (opt) {
         var b = document.createElement("button");
-        b.type = "button"; b.className = "choice"; b.textContent = opt;
+        b.type = "button"; b.className = "choice" + (reminders.indexOf(opt) > -1 ? " on" : ""); b.textContent = opt;
         b.onclick = function () {
-          var i = picked.indexOf(opt);
-          if (i > -1) picked.splice(i, 1); else picked.push(opt);
+          var i = reminders.indexOf(opt);
+          if (i > -1) reminders.splice(i, 1); else reminders.push(opt);
+          reminders = cfg.reminders.filter(function (o) { return reminders.indexOf(o) > -1; });
+          confirmed = [];
           b.classList.toggle("on", i < 0);
+          save();
         };
         m.appendChild(b);
       });
@@ -787,15 +836,8 @@
     var br = document.createElement("span"); br.className = "secLabel"; m.appendChild(br);
     var done = document.createElement("button");
     done.type = "button"; done.className = "done"; done.textContent = "Done";
-    var warn = document.createElement("span"); warn.style.cssText = "color:#c62828;font-size:12px;margin-left:6px";
-    done.onclick = function () {
-      if (hasTime && pickedMin === null) { warn.textContent = "Pick the allowed time, or No limit."; resize(); return; }
-      reminders = cfg.reminders.filter(function (o) { return picked.indexOf(o) > -1; });
-      confirmed = [];
-      if (hasTime) setAllowed(Math.round(pickedMin * mult), true); else { hideAllMenus(); save(); }
-    };
+    done.onclick = function () { hideAllMenus(); render(); };
     m.appendChild(done);
-    m.appendChild(warn);
     showMenu("pickMenu");
   }
 
@@ -1257,10 +1299,15 @@
   }
 
   JFCustomWidget.subscribe("ready", function (data) {
+    data = data || {};
+    ctx.sid = String(data.sid || data.submissionID || "").replace(/\D/g, "");
+    ctx.qid = String(data.qid || "").replace(/\D/g, "");
+    ctx.formID = String(data.formID || data.formId || "").replace(/\D/g, "");
     loadSettings();
     renderStaff();
     restore(data && data.value);
     savedValue = resultText();
+    loaded = true;
     render();
     confirmSeat();
     if (cfg.autoSeat && seatOn() && !times.in) openSeatPanel("checkin");
