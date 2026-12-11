@@ -433,9 +433,14 @@
     if (saveState === "saved" && !dirty) { w.className = "ok"; w.textContent = "✓ Saved"; return; }
     if (!dirty) { w.className = "hidden"; return; }
     w.className = "";
+    var why = "";
+    if (cfg.autoSave && seatOn() && saveState !== "failed") {
+      why = !ctx.sid ? " <small>(Auto-save unavailable: Jotform didn't share this entry's ID here.)</small>"
+          : !ctx.qid ? " <small>(Auto-save unavailable: no field ID.)</small>" : "";
+    }
     w.innerHTML = saveState === "failed"
       ? "⚠ Couldn't save automatically (" + lastSaveError.replace(/[<>&]/g, "") + "). Click <b>Submit</b> / <b>Update</b> to save."
-      : "⚠ Not saved yet. Click <b>Submit</b> / <b>Update</b> on this entry to save the check-in.";
+      : "⚠ Not saved yet. Click <b>Submit</b> / <b>Update</b> on this entry to save the check-in." + why;
   }
 
   // Tell the tracker this entry's seat is saved. keepalive lets it finish while the page closes.
@@ -1300,7 +1305,11 @@
 
   JFCustomWidget.subscribe("ready", function (data) {
     data = data || {};
-    ctx.sid = String(data.sid || data.submissionID || "").replace(/\D/g, "");
+    ctx.sid = String(data.sid || data.submissionID || data.submissionId || data.editSubmissionID || "").replace(/\D/g, "");
+    if (!ctx.sid) {
+      var m = String(document.referrer || "").match(/\/edit\/(\d{10,})/) || String(location.href).match(/[?&#](?:sid|submissionID)=(\d{10,})/i);
+      if (m) ctx.sid = m[1];
+    }
     ctx.qid = String(data.qid || "").replace(/\D/g, "");
     ctx.formID = String(data.formID || data.formId || "").replace(/\D/g, "");
     loadSettings();
