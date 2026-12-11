@@ -244,6 +244,12 @@
     cfg.seatKey = setting("seatKey");
     cfg.autoSeat = /^(yes|y|true|on|1)$/i.test(setting("autoSeat"));
     cfg.autoSave = !/^(no|n|false|off|0)$/i.test(setting("autoSave"));
+    // Tables' cell box repositions (and can flip off-screen) every time the frame changes
+    // height, so there the widget asks for one fixed height and scrolls inside it instead.
+    // Setting "cellHeight": a number of pixels (default 440), or "auto" to grow and shrink as before.
+    var ch = String(setting("cellHeight") || "").trim();
+    cfg.cellHeight = /^auto$/i.test(ch) ? 0 : (parseInt(ch, 10) || 440);
+    inCellBox = cfg.cellHeight > 0;
     var to = setting("timeOptions");
     var cl = setting("closing");
     if (cl) CLOSE = parseClosing(cl);
@@ -515,7 +521,17 @@
   // Ask Jotform to resize the frame only when the height actually changes.
   // Repeated resize requests make the Tables edit view jump.
   var lastHeight = 0, resizeQueued = false;
+  var inCellBox = null;   // decided once settings load; null = not ready yet
   function resize() {
+    if (inCellBox === null) return;
+    if (inCellBox) {
+      if (!lastHeight && window.JFCustomWidget) {
+        lastHeight = cfg.cellHeight || 440;
+        JFCustomWidget.requestFrameResize({ height: lastHeight });
+      }
+      if (window.scrollY) window.scrollTo(0, 0);
+      return;
+    }
     if (resizeQueued) return;
     resizeQueued = true;
     (window.requestAnimationFrame || setTimeout)(function () {
