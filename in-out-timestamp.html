@@ -154,7 +154,7 @@
   </div>
 </div>
 
-<div id="unsavedWarn" class="hidden">⚠ Not saved yet. Click <b>Submit</b> / <b>Update</b> on this entry to save the check-in.</div>
+<div id="unsavedWarn" class="hidden">⚠ Not in the entry yet. Close this box by clicking outside it (in the full edit view, click <b>Update</b>), then check that the cell shows the seat.</div>
 <div id="closeWarn" class="hidden"></div>
 
 <div id="seatRow">
@@ -424,7 +424,7 @@
 
   /* ---------- Unsaved reminder ----------
      Picking a seat holds it on the tracker right away, but the Jotform entry
-     only keeps it once staff click Submit / Update. Until then, show a banner. */
+     only keeps it once the cell editor closes or staff click Update. Until then, show a banner. */
   var savedValue = "";      // what the entry held when it was opened (or last submitted)
 
   function renderUnsaved() {
@@ -435,12 +435,12 @@
     w.className = "";
     var why = "";
     if (cfg.autoSave && seatOn() && saveState !== "failed") {
-      why = !ctx.sid ? " <small>(Auto-save unavailable: Jotform didn't share this entry's ID here.)</small>"
+      why = !ctx.sid ? " <small>(Auto-save is off in this view.)</small>"
           : !ctx.qid ? " <small>(Auto-save unavailable: no field ID.)</small>" : "";
     }
     w.innerHTML = saveState === "failed"
-      ? "⚠ Couldn't save automatically (" + lastSaveError.replace(/[<>&]/g, "") + "). Click <b>Submit</b> / <b>Update</b> to save."
-      : "⚠ Not saved yet. Click <b>Submit</b> / <b>Update</b> on this entry to save the check-in." + why;
+      ? "⚠ Couldn't save automatically (" + lastSaveError.replace(/[<>&]/g, "") + "). Close this box by clicking outside it (or click <b>Update</b> in the full edit view), then check that the cell shows the seat."
+      : "⚠ Not in the entry yet. Close this box by clicking outside it (in the full edit view, click <b>Update</b>), then check that the cell shows the seat." + why;
   }
 
   // Tell the tracker this entry's seat is saved. keepalive lets it finish while the page closes.
