@@ -22,8 +22,6 @@
   .stat .n { font-size: 24px; font-weight: bold; font-variant-numeric: tabular-nums; }
   .stat .l { font-size: 12px; color: var(--muted); }
   .stat.wa .n { color: var(--wa-ink); } .stat.ov .n { color: var(--ov-ink); }
-  #closeStat.soon { background: var(--wa-bg); } #closeStat.soon .n { color: var(--wa-ink); }
-  #closeStat.closed { background: var(--ov-bg); animation: pulse 1.6s ease-in-out infinite; } #closeStat.closed .n { color: var(--ov-ink); }
   main { padding: 14px 22px 30px; }
   h2 { font-size: 15px; color: var(--muted); margin: 14px 0 8px; text-transform: uppercase; letter-spacing: .5px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
@@ -49,55 +47,6 @@
   #setup input { width: 100%; font-size: 15px; padding: 9px; border: 1px solid #c9c9ce; border-radius: 6px; }
   #setup button { margin-top: 18px; background: var(--red); color: #fff; border: none; border-radius: 6px; padding: 10px 18px; font-size: 15px; cursor: pointer; }
   .hidden { display: none !important; }
-  /* ---- floor map ---- */
-  #mapView { display: flex; gap: 16px; align-items: flex-start; }
-  #mapWrap { flex: 1; min-width: 0; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 8px; }
-  #map { width: 100%; height: auto; max-height: calc(100vh - 150px); display: block; margin: 0 auto; }
-  #map .wall { fill: none; stroke: #2b3440; stroke-width: 22; }
-  #map .fixture { fill: #c3c5c9; stroke: #8d9096; stroke-width: 2; }
-  #map .console { fill: #dbe6fb; stroke: #1f5fd1; stroke-width: 2; }
-  #map .entry { fill: #e3f3f7; stroke: #1a6f8f; stroke-width: 2; }
-  #map .flabel.light { fill: #1f4fa8; }
-  #map .zlabel { font: bold 18px Arial, sans-serif; fill: #9a9aa0; text-anchor: middle; letter-spacing: 1px; text-transform: uppercase; }
-  #map .furn { fill: #e9f1fb; stroke: #333; stroke-width: 2; }
-  #map .furn2 { fill: #fbeedd; stroke: #555; stroke-width: 2; }
-  #map .flabel { font: bold 22px Arial, sans-serif; fill: #444; text-anchor: middle; dominant-baseline: middle; }
-  #map .flabel.accent { fill: #1a6f8f; }
-  .mseat rect, .mseat circle { stroke: #1d1d1f; stroke-width: 2.5; }
-  .mseat.c.open rect { fill: #e6f0fb; }
-  .mseat.t.open rect, .mseat.t.open circle { fill: #fdf0dc; }
-  .mseat.ok rect, .mseat.ok circle { fill: #9fdbab; stroke: #1b5e20; stroke-width: 4; }
-  .mseat.wa rect, .mseat.wa circle { fill: #ffd35c; stroke: #7a5200; stroke-width: 4; }
-  .mseat.ov rect, .mseat.ov circle { fill: #f58ea0; stroke: #9b1630; stroke-width: 5; animation: mpulse 1.4s ease-in-out infinite; }
-  .mseat.el rect, .mseat.el circle { fill: #a9c8f2; stroke: #164a8a; stroke-width: 4; }
-  @keyframes mpulse { 50% { stroke-width: 10; } }
-  .mseat.busy { cursor: pointer; }
-  .mseat.unsaved rect, .mseat.unsaved circle { stroke-dasharray: 10 6; stroke: #6b2fb3 !important; }
-  .mseat .mflag { font: bold 15px Arial, sans-serif; text-anchor: middle; fill: #6b2fb3; }
-  .mnum { font: bold 30px Arial, sans-serif; text-anchor: middle; dominant-baseline: middle; fill: #111; }
-  .mseat.open .mnum { fill: #333; }
-  .mbadge { font-size: 16px; text-anchor: end; dominant-baseline: middle; }
-  .mtime { font: bold 24px Arial, sans-serif; text-anchor: middle; dominant-baseline: middle; fill: #111; }
-  #side { width: 250px; flex-shrink: 0; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 10px; max-height: calc(100vh - 150px); overflow-y: auto; }
-  #side h3 { margin: 0 0 8px; font-size: 14px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; }
-  .srow { display: grid; grid-template-columns: 52px 1fr; gap: 0 8px; padding: 7px 8px; border-radius: 8px; margin-bottom: 5px; border: 1.5px solid var(--line); }
-  .srow b { grid-row: span 2; font-size: 18px; align-self: center; }
-  .srow span { font-weight: bold; font-size: 15px; }
-  .srow small { color: inherit; opacity: .8; font-size: 12px; }
-  .srow.ok { background: var(--ok-bg); border-color: var(--ok-line); color: var(--ok-ink); }
-  .srow.wa { background: var(--wa-bg); border-color: var(--wa-line); color: var(--wa-ink); }
-  .srow.ov { background: var(--ov-bg); border-color: var(--ov-line); color: var(--ov-ink); }
-  .srow.el { background: var(--el-bg); border-color: var(--el-line); color: var(--el-ink); }
-  .sempty { color: var(--muted); font-size: 14px; padding: 6px; }
-  @media (max-width: 900px) { #mapView { flex-direction: column; } #side { width: 100%; max-height: none; } }
-  .seat.taken-click { cursor: pointer; }
-  #confirm { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; z-index: 10; }
-  #confirm .box { background: #fff; border-radius: 12px; padding: 22px 24px; max-width: 420px; }
-  #confirm h3 { margin: 0 0 8px; color: var(--red); }
-  #confirm p { margin: 0 0 16px; font-size: 14px; color: var(--muted); }
-  #confirm button { font-size: 15px; padding: 9px 16px; border-radius: 6px; cursor: pointer; margin-right: 8px; }
-  #yesBtn { background: var(--red); color: #fff; border: none; }
-  #noBtn { background: #fff; border: 1px solid var(--line); }
 </style>
 </head>
 <body>
@@ -113,16 +62,6 @@
   <p id="cfgMsg" style="color:var(--ov-ink);font-size:13px"></p>
 </div>
 
-<div id="confirm" class="hidden">
-  <div class="box">
-    <h3 id="cTitle">Release seat?</h3>
-    <p>Only do this if the seat is actually empty, for example after a glitch or an entry that was closed without saving. The student's entry is not changed.</p>
-    <button type="button" id="yesBtn">Release</button>
-    <button type="button" id="noBtn">Cancel</button>
-    <p id="cMsg" style="color:var(--ov-ink);margin:10px 0 0"></p>
-  </div>
-</div>
-
 <div id="board" class="hidden">
   <header>
     <h1>Test Proctoring Center</h1>
@@ -131,35 +70,25 @@
       <div class="stat"><div class="n" id="nOpen">0</div><div class="l">Open seats</div></div>
       <div class="stat wa"><div class="n" id="nWarn">0</div><div class="l" id="warnLabel">Under 10 min</div></div>
       <div class="stat ov"><div class="n" id="nOver">0</div><div class="l">Over time</div></div>
-      <div class="stat" id="closeStat"><div class="n" id="closeIn">–</div><div class="l" id="closeLbl">Closes</div></div>
     </div>
     <div id="clock"></div>
   </header>
   <main>
-    <div id="mapView">
-      <div id="mapWrap"><svg id="map" viewBox="0 0 1700 900" role="img" aria-label="Testing room floor map"></svg></div>
-      <div id="side"><h3>By time left</h3><div id="soonList"></div></div>
-    </div>
-    <div id="gridView" class="hidden">
-      <h2>Computers</h2>
-      <div class="grid" id="gridC"></div>
-      <h2>Tables</h2>
-      <div class="grid" id="gridT"></div>
-    </div>
+    <h2>Computers</h2>
+    <div class="grid" id="gridC"></div>
+    <h2>Tables</h2>
+    <div class="grid" id="gridT"></div>
     <div class="legend">
       <span><i style="background:var(--ok-bg);border-color:var(--ok-line)"></i>Testing</span>
       <span><i style="background:var(--wa-bg);border-color:var(--wa-line)"></i><span id="warnLegend">Under 10 min</span></span>
       <span><i style="background:var(--ov-bg);border-color:var(--ov-line)"></i>Over time</span>
       <span><i style="background:var(--el-bg);border-color:var(--el-line)"></i>No time limit set (time elapsed)</span>
       <span><i style="background:#fff;border-color:var(--line)"></i>Open</span>
-      <span>Dashed purple + UNSAVED = seat picked but the entry was never saved</span>
-      <span>Click a taken seat to release it if it's stuck</span>
-      <span>🔍 magnifier &nbsp; ↕ height adjustable &nbsp; 👁 hi-vis keyboard &nbsp; 🖨 scanner</span>
+      <span>🔍↕ magnifier + adjustable &nbsp; 👁 hi-vis keyboard</span>
     </div>
     <div class="legend" style="justify-content:space-between;align-items:center">
       <span id="status">Connecting…</span>
       <span class="tools">
-        <button type="button" id="viewBtn">Grid view</button>
         <button type="button" id="fsBtn">Full screen</button>
         <button type="button" id="cfgBtn">Settings</button>
       </span>
@@ -170,31 +99,10 @@
 <script>
   /* ---------------- Room setup ---------------- */
   var SEATS_C = 59, SEATS_T = 12;
-  var SEAT_BADGES = { "6C": "🔍↕", "12C": "🔍↕", "13C": "🔍↕", "7C": "↕", "4C": "👁", "1C": "🖨" };
+  var SEAT_BADGES = { "1C": "🔍↕", "6C": "🔍↕", "7C": "🔍↕", "12C": "🔍↕", "13C": "🔍↕", "4C": "👁" };
   var POLL_SECONDS = 10;
 
-  // Closing: 2:00 pm Friday and Saturday, 5:00 pm other days.
-  // Override in the address, e.g. room-board.html?closing=Fri 2pm, Sat 2pm, 5pm
-  var CLOSE = { def: [17, 0], 5: [14, 0], 6: [14, 0] };
-  var CLOSE_WARN_MIN = 30;
-  var UNSAVED_GRACE_MIN = 3;   // flag a seat as UNSAVED if its entry still isn't saved after this many minutes     // header turns yellow this many minutes before closing
-  function closingFor(d) {
-    var hm = CLOSE[d.getDay()] || CLOSE.def;
-    var c = new Date(d);
-    c.setHours(hm[0], hm[1], 0, 0);
-    return c;
-  }
-
   var params = new URLSearchParams(location.search);
-  if (params.get("closing")) {
-    var dayIx = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6 };
-    params.get("closing").split(/[,;]+/).forEach(function (part) {
-      var m = part.trim().match(/^(?:([a-z]{3})[a-z]*\s+)?(\d{1,2})(?::(\d{2}))?\s*([ap])/i);
-      if (!m) return;
-      var hm = [(+m[2]) % 12 + (m[4].toLowerCase() === "p" ? 12 : 0), +(m[3] || 0)];
-      if (m[1] && dayIx[m[1].toLowerCase()] !== undefined) CLOSE[dayIx[m[1].toLowerCase()]] = hm; else CLOSE.def = hm;
-    });
-  }
   var WARN_MIN = +params.get("warn") || 10;           // yellow when this many minutes or fewer remain
 
   function el(id) { return document.getElementById(id); }
@@ -255,23 +163,21 @@
       return d;
     }
     counts.in++;
-    d.title = "Click to release " + id + " if it's stuck";
-    d.onclick = function () { askRelease(id); };
     var since = new Date(t.since);
     if (t.due) {
-      var due = effDue(t).due;
+      var due = new Date(t.due);
       var left = Math.ceil((due - now) / 60000);
       if (left < 0) {
-        d.className = "seat ov taken-click"; counts.over++;
+        d.className = "seat ov"; counts.over++;
         d.innerHTML = '<div class="id">' + id + badge + '</div><div class="t">+' + fmtMin(-left) + ' over</div><div class="s">due ' + clockTime(due) + "</div>";
       } else {
         var warn = left <= WARN_MIN;
-        d.className = "seat taken-click " + (warn ? "wa" : "ok"); if (warn) counts.warn++;
+        d.className = "seat " + (warn ? "wa" : "ok"); if (warn) counts.warn++;
         d.innerHTML = '<div class="id">' + id + badge + '</div><div class="t">' + fmtMin(left) + ' left</div><div class="s">due ' + clockTime(due) + "</div>";
       }
     } else {
       var inMin = Math.max(0, Math.floor((now - since) / 60000));
-      d.className = "seat el taken-click";
+      d.className = "seat el";
       d.innerHTML = '<div class="id">' + id + badge + '</div><div class="t">' + fmtMin(inMin) + ' in</div><div class="s">since ' + clockTime(since) + "</div>";
     }
     return d;
@@ -285,201 +191,13 @@
     for (var j = 1; j <= SEATS_T; j++) ft.appendChild(seatCard(j + "T", now, counts));
     el("gridC").replaceChildren(fc);
     el("gridT").replaceChildren(ft);
-    if (view === "map") drawMap(now);
     el("nIn").textContent = counts.in;
     el("nOpen").textContent = counts.open;
     el("nWarn").textContent = counts.warn;
     el("nOver").textContent = counts.over;
     el("clock").textContent = now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
-    var close = closingFor(now), toClose = Math.ceil((close - now) / 60000), cs = el("closeStat");
-    if (toClose > 0) {
-      el("closeIn").textContent = fmtMin(toClose);
-      el("closeLbl").textContent = "Closes " + clockTime(close);
-      cs.className = "stat" + (toClose <= CLOSE_WARN_MIN ? " soon" : "");
-    } else {
-      el("closeIn").textContent = counts.in ? counts.in + " still in" : "Closed";
-      el("closeLbl").textContent = "Closed at " + clockTime(close);
-      cs.className = "stat" + (counts.in ? " closed" : "");
-    }
     setStatus();
   }
-
-  /* ---------------- Room map (simplified layout) ---------------- */
-  // Straightened version of the TPC floor plan: seats are big and square to the screen,
-  // but each group sits where it is in the room so staff can find it at a glance.
-  var CW = 104, CH = 64, GAP = 6;            // computer card size
-  var MAP_C = {}, MAP_T = {}, ZONES = [];
-
-  function row(ids, x, y) { ids.forEach(function (n, i) { MAP_C[n] = [x + i * (CW + GAP), y]; }); }
-  function col(ids, x, y) { ids.forEach(function (n, i) { MAP_C[n] = [x, y + i * (CH + GAP)]; }); }
-
-  // Back of the room (the angled desks, straightened), left to right as you face them
-  row(["20", "21", "22", "23"], 290, 150);  row(["19", "18", "17", "16"], 290, 220);
-  col(["27", "26", "25", "24"], 750, 40);   col(["28", "29", "30", "31"], 750 + CW + GAP, 40);
-  col(["35", "34", "33", "32"], 1000, 40);  col(["36", "37", "38", "39"], 1000 + CW + GAP, 40);
-  row(["40", "41", "42", "43"], 1250, 150); row(["47", "46", "45", "44"], 1250, 220);
-  // Front left computers (13/12/7/6/1 are the single desks by the aisle)
-  col(["13", "12"], 290, 420); col(["7", "6"], 290, 580); MAP_C["1"] = [290, 740];
-  row(["14", "15"], 420, 420); row(["11", "10"], 420, 490);
-  row(["8", "9"], 420, 580);   row(["5", "4"], 420, 650);
-  row(["2", "3"], 420, 740);
-  // Right side computers
-  row(["48", "49", "50", "51"], 1250, 420); row(["55", "54", "53", "52"], 1250, 490);
-  row(["56", "57", "58", "59"], 1250, 610);
-  // Tables along the left wall
-  // Each entry: [table number, x (70 = left column, 180 = right column), y (row)]
-  // Round tables (top three rows):
-  [["11", 70, 90], ["12", 180, 90], ["9", 70, 192], ["10", 180, 192], ["7", 70, 294], ["8", 180, 294]]
-    .forEach(function (t) { MAP_T[t[0]] = [t[1], t[2], "c"]; });
-  // Rectangular tables (bottom three rows):
-  [["5", 70, 440], ["6", 180, 440], ["3", 70, 590], ["4", 180, 590], ["1", 70, 740], ["2", 180, 740]]
-    .forEach(function (t) { MAP_T[t[0]] = [t[1], t[2], "r"]; });
-
-  var SVGNS = "http://www.w3.org/2000/svg";
-  var mapSeats = {};      // seat id -> { g, time, title, kind }
-
-  function svgEl(tag, attrs, parent) {
-    var e = document.createElementNS(SVGNS, tag);
-    for (var k in attrs) e.setAttribute(k, attrs[k]);
-    if (parent) parent.appendChild(e);
-    return e;
-  }
-
-  function buildMap() {
-    var svg = el("map");
-    if (svg.getAttribute("data-built")) return;
-    svg.setAttribute("data-built", "1");
-    var room = svgEl("g", { class: "room" }, svg);
-    // landmarks only
-    svgEl("rect", { x: 820, y: 440, width: 300, height: 120, rx: 10, class: "console" }, room);
-    svgEl("text", { x: 970, y: 500, class: "flabel light" }, room).textContent = "Monitoring console";
-    svgEl("rect", { x: 20, y: 830, width: 560, height: 60, rx: 8, class: "furn2" }, room);
-    svgEl("text", { x: 300, y: 860, class: "flabel" }, room).textContent = "Front desk";
-    svgEl("rect", { x: 900, y: 840, width: 240, height: 50, rx: 8, class: "entry" }, room);
-    svgEl("text", { x: 1020, y: 865, class: "flabel accent" }, room).textContent = "ENTRANCE";
-    [["Tables", 125, 22], ["Back left", 506, 132], ["Back middle", 972, 22], ["Back right", 1466, 132],
-     ["Front left", 455, 402], ["Right side", 1466, 402]].forEach(function (z) {
-      svgEl("text", { x: z[1], y: z[2], class: "zlabel" }, room).textContent = z[0];
-    });
-
-    var seats = svgEl("g", { class: "seats" }, svg);
-    Object.keys(MAP_C).forEach(function (n) {
-      var p = MAP_C[n], id = n + "C";
-      var g = svgEl("g", { class: "mseat c open", transform: "translate(" + (p[0] + CW / 2) + " " + (p[1] + CH / 2) + ")" }, seats);
-      svgEl("rect", { x: -CW / 2, y: -CH / 2, width: CW, height: CH, rx: 6 }, g);
-      addSeatText(g, id, n, CW, CH);
-    });
-    Object.keys(MAP_T).forEach(function (n) {
-      var p = MAP_T[n], id = n + "T";
-      var g = svgEl("g", { class: "mseat t open", transform: "translate(" + p[0] + " " + p[1] + ")" }, seats);
-      if (p[2] === "c") svgEl("circle", { r: 48 }, g);
-      else svgEl("rect", { x: -44, y: -62, width: 88, height: 124, rx: 6 }, g);
-      addSeatText(g, id, n, 88, p[2] === "c" ? 96 : 124);
-    });
-  }
-
-  function addSeatText(g, id, n, w, h) {
-    var hasTime = 1;
-    var num = svgEl("text", { y: -12, class: "mnum" }, g);
-    num.textContent = n + (id.slice(-1) === "T" ? "T" : "");
-    if (SEAT_BADGES[id]) {
-      var bd = svgEl("text", { x: w / 2 - 6, y: -h / 2 + 13, class: "mbadge" }, g);
-      bd.textContent = SEAT_BADGES[id];
-    }
-    var time = svgEl("text", { y: 18, class: "mtime" }, g);
-    var flag = svgEl("text", { y: h / 2 - 8, class: "mflag" }, g);
-    var title = svgEl("title", {}, g);
-    title.textContent = id;
-    g.addEventListener("click", function () { if (taken[id]) askRelease(id); });
-    mapSeats[id] = { g: g, time: time, flag: flag, title: title, kind: id.slice(-1).toLowerCase() };
-  }
-
-  // Short status text for a seat on the map, plus its color class
-  function effDue(t) {
-    var due = new Date(t.due), close = closingFor(new Date(t.since));
-    return due > close ? { due: close, closing: true } : { due: due, closing: due.getTime() === close.getTime() };
-  }
-
-  function seatStatus(id, now) {
-    var t = taken[id];
-    if (!t) return { cls: "open", text: "" };
-    if (t.due) {
-      var ed = effDue(t), due = ed.due, left = Math.ceil((due - now) / 60000);
-      if (left < 0) return { cls: "ov", text: "+" + shortMin(-left), left: left, due: due, closing: ed.closing };
-      return { cls: left <= WARN_MIN ? "wa" : "ok", text: shortMin(left), left: left, due: due, closing: ed.closing };
-    }
-    var inMin = Math.max(0, Math.floor((now - new Date(t.since)) / 60000));
-    return { cls: "el", text: shortMin(inMin), since: new Date(t.since) };
-  }
-  function shortMin(m) { return m < 60 ? m + "m" : Math.floor(m / 60) + "h" + ("0" + (m % 60)).slice(-2); }
-
-  function drawMap(now) {
-    buildMap();
-    var soon = [];
-    Object.keys(mapSeats).forEach(function (id) {
-      var ms = mapSeats[id], st = seatStatus(id, now);
-      var unsaved = taken[id] && taken[id].saved === false && (now - new Date(taken[id].since)) > UNSAVED_GRACE_MIN * 60000;
-      ms.g.setAttribute("class", "mseat " + ms.kind + " " + st.cls + (taken[id] ? " busy" : "") + (unsaved ? " unsaved" : ""));
-      ms.time.textContent = st.text;
-      ms.flag.textContent = unsaved ? "UNSAVED" : "";
-      if (taken[id]) st.unsaved = unsaved;
-      ms.title.textContent = id + (taken[id] ? " · click to release if stuck" : " · open");
-      if (taken[id]) soon.push({ id: id, st: st });
-    });
-    // side list: soonest due first, then elapsed-only seats
-    soon.sort(function (a, b) {
-      var A = a.st.left === undefined ? 1e9 : a.st.left, Bv = b.st.left === undefined ? 1e9 : b.st.left;
-      return A - Bv;
-    });
-    var list = el("soonList");
-    var frag = document.createDocumentFragment();
-    soon.forEach(function (s) {
-      var row = document.createElement("div");
-      row.className = "srow " + s.st.cls;
-      var when = s.st.due ? "due " + clockTime(s.st.due) + (s.st.closing ? " · closing" : "") : "since " + clockTime(s.st.since);
-      if (s.st.unsaved) when = "⚠ entry not saved · " + when;
-      row.innerHTML = "<b>" + s.id + "</b><span>" + (s.st.cls === "ov" ? s.st.text + " over" : s.st.cls === "el" ? s.st.text + " in" : s.st.text + " left") +
-                      "</span><small>" + when + "</small>";
-      frag.appendChild(row);
-    });
-    if (!soon.length) { var e = document.createElement("div"); e.className = "sempty"; e.textContent = "No one checked in"; frag.appendChild(e); }
-    list.replaceChildren(frag);
-  }
-
-  /* ---------------- Map / grid switch ---------------- */
-  var view = params.get("view") || store("tpcBoardView") || "map";
-  function applyView() {
-    el("mapView").classList.toggle("hidden", view !== "map");
-    el("gridView").classList.toggle("hidden", view !== "grid");
-    el("viewBtn").textContent = view === "map" ? "Grid view" : "Map view";
-  }
-  el("viewBtn").onclick = function () {
-    view = view === "map" ? "grid" : "map";
-    store("tpcBoardView", view);
-    applyView();
-    draw();
-  };
-
-  /* ---------------- Release a stuck seat ---------------- */
-  var releasing = "";
-  function askRelease(id) {
-    releasing = id;
-    el("cTitle").textContent = "Release " + id + "?";
-    el("cMsg").textContent = "";
-    el("confirm").classList.remove("hidden");
-  }
-  el("noBtn").onclick = function () { el("confirm").classList.add("hidden"); };
-  el("yesBtn").onclick = function () {
-    var url = cfg.api + "?action=forcerelease&key=" + encodeURIComponent(cfg.key) +
-              "&seat=" + encodeURIComponent(releasing) + "&token=board&t=" + Date.now();
-    el("cMsg").textContent = "Releasing…";
-    fetch(url).then(function (r) { return r.json(); }).then(function (r) {
-      if (!r.ok) throw new Error(r.error);
-      taken = r.taken || {};
-      el("confirm").classList.add("hidden");
-      draw();
-    }).catch(function () { el("cMsg").textContent = "Couldn't reach the seat tracker. Try again."; });
-  };
 
   /* ---------------- Setup screen ---------------- */
   function showSetup(msg) {
@@ -493,7 +211,6 @@
   function startBoard() {
     el("setup").classList.add("hidden");
     el("board").classList.remove("hidden");
-    applyView();
     el("warnLabel").textContent = "Under " + WARN_MIN + " min";
     el("warnLegend").textContent = "Under " + WARN_MIN + " min";
     draw();
