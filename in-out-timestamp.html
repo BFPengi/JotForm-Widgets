@@ -428,6 +428,9 @@
   var savedValue = "";      // what the entry held when it was opened (or last submitted)
 
   function renderUnsaved() {
+    // Banner turned off: the Tables cell box saves on close, so the warning only confused staff.
+    // The room board's UNSAVED flag still catches seats that never reach an entry.
+    el("unsavedWarn").className = "hidden"; return;
     var w = el("unsavedWarn"), dirty = resultText() !== savedValue;
     if (saveState === "saving") { w.className = "info"; w.textContent = "Saving…"; return; }
     if (saveState === "saved" && !dirty) { w.className = "ok"; w.textContent = "✓ Saved"; return; }
