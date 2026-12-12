@@ -145,7 +145,7 @@
   <div class="qrow"><span>Check in</span><input type="datetime-local" id="qIn"><select id="qInBy" class="qby" title="Checked in by"></select><button type="button" class="link qclear" data-for="qIn">clear</button></div>
   <div class="qrow"><span>Check out</span><input type="datetime-local" id="qOut"><select id="qOutBy" class="qby" title="Checked out by"></select><button type="button" class="link qclear" data-for="qOut">clear</button></div>
   <div class="qrow"><span>Seat</span><input type="text" id="qSeat" placeholder="26C or 3T" style="width:90px;text-transform:uppercase"></div>
-  <div class="qrow"><span>Allowed min</span><input type="number" id="qMin" min="0" placeholder="none" style="width:90px"><select id="qMult" title="Extended time"></select><span id="qTotal" style="color:#555;font-size:12px"></span></div>
+  <div class="qrow"><span>Allowed min</span><input type="number" id="qMin" min="0" placeholder="none" style="width:90px"><select id="qMult" title="Extended time"></select><span id="qTotal" style="color:#555;font-size:12px"></span><label style="font-size:12px;white-space:nowrap"><input type="checkbox" id="qPc"> 💻 Computer exam</label></div>
   <div class="qrow" id="qRemRow"><span>Reminders</span><span class="qchips" id="qRem"></span></div>
   <div class="qrow">
     <button type="button" class="done" id="qSave">Save</button>
@@ -196,6 +196,10 @@
     multipliers: [1, 1.5, 2]               // extended-time buttons
   };
   var allowed = 0;         // allowed minutes for this student (0 = no limit / not set)
+  var pcTimer = false;     // computer exam: the exam software keeps time, so no minutes are entered
+  // The tracker only stores a due time, so a computer exam is sent as this fixed date in 2000.
+  // The room board reads any due date before 2005 as "computer exam timer".
+  var PC_DUE = "2000-01-01T12:00:00.000Z";
 
   /* ---------- TPC seats ---------- */
   var SEATS_C = 59, SEATS_T = 12;
@@ -421,7 +425,8 @@
     var parts = [];
     if (times.out) parts.push("🟢 " + cfg.outLabel + ": " + times.out);
     if (times.in)  parts.push(times.out ? inPart() : "🔴" + inPart());
-    if (times.in && allowed) parts.push("Due " + dueText() + (dueCapped() ? " (closing)" : ""));
+    if (times.in && pcTimer) parts.push("💻 Computer exam timer");
+    else if (times.in && allowed) parts.push("Due " + dueText() + (dueCapped() ? " (closing)" : ""));
     if (times.in || times.out) {
       reminders.forEach(function (r) { parts.push(times.out ? "✓" + r : r); });
     }
@@ -490,7 +495,8 @@
   }
 
   function render() {
-    el("inTime").textContent  = times.in + (allowed && times.in ? "  ·  due " + dueText() + (dueCapped() ? " (closing)" : "") : "");
+    el("inTime").textContent  = times.in + (pcTimer && times.in ? "  ·  💻 computer exam timer"
+      : allowed && times.in ? "  ·  due " + dueText() + (dueCapped() ? " (closing)" : "") : "");
     renderCloseWarn();
     renderUnsaved();
     el("outTime").textContent = times.out;
@@ -801,7 +807,7 @@
   // Finish a check-in (with or without a seat), then ask for reminders
   function finishCheckIn(inStamp, id) {
     times.in = inStamp;
-    allowed = 0;
+    allowed = 0; pcTimer = false;
     if (id) { seat = id; seatToken = inStamp; }
     closeSeatPanel();
     save();
@@ -816,7 +822,7 @@
     var m = el("pickMenu");
     m.innerHTML = "";
     function label(t) { var x = document.createElement("span"); x.className = "secLabel"; x.textContent = t; m.appendChild(x); }
-    var timeBtns = [], other, noLimit, mult = 1, base = 0;   // base = exam length picked (0 = no limit)
+    var timeBtns = [], other, noLimit, pcBtn, mult = 1, base = 0;   // base = exam length picked (0 = no limit)
 
     function paintTime() {
       timeBtns.forEach(function (x) {
@@ -824,11 +830,13 @@
         x.textContent = n + (mult !== 1 ? " ×" + mult : "") + " → " + dueAfter(Math.round(n * mult));
         x.classList.toggle("on", n === base && !other.value);
       });
-      noLimit.classList.toggle("on", !base);
+      noLimit.classList.toggle("on", !base && !pcTimer);
+      pcBtn.classList.toggle("on", pcTimer);
     }
     // Apply the current choice right away: save the entry and update the tracker/board
     function applyTime() {
       allowed = base ? Math.round(base * mult) : 0;
+      if (base) pcTimer = false;
       save();
       if (seat && seatOn() && !times.out) api("settime", seat, seatToken || times.in, { due: dueISO() }).catch(function () {});
       paintTime();
@@ -839,22 +847,26 @@
         label("Extended time");
         multRow(m, function (x) { mult = x; if (base) applyTime(); else paintTime(); });
       }
-      label("Exam length (minutes) · leave on No limit to count up");
+      label("Exam length (minutes) · No limit counts up · Computer exam = the exam keeps its own time");
       cfg.timeOptions.forEach(function (n) {
         var b = document.createElement("button");
         b.type = "button"; b.className = "tchoice";
         b.setAttribute("data-min", n);
-        b.onclick = function () { other.value = ""; base = (base === n) ? 0 : n; applyTime(); };
+        b.onclick = function () { other.value = ""; base = (base === n) ? 0 : n; pcTimer = false; applyTime(); };
         timeBtns.push(b); m.appendChild(b);
       });
       other = document.createElement("input");
       other.type = "number"; other.className = "customMin"; other.min = "1"; other.placeholder = "Other";
-      other.onchange = function () { base = +other.value > 0 ? Math.round(+other.value) : 0; applyTime(); };
+      other.onchange = function () { base = +other.value > 0 ? Math.round(+other.value) : 0; if (base) pcTimer = false; applyTime(); };
       m.appendChild(other);
       noLimit = document.createElement("button");
       noLimit.type = "button"; noLimit.className = "tchoice"; noLimit.textContent = "No limit";
-      noLimit.onclick = function () { other.value = ""; base = 0; applyTime(); };
+      noLimit.onclick = function () { other.value = ""; base = 0; pcTimer = false; applyTime(); };
       m.appendChild(noLimit);
+      pcBtn = document.createElement("button");
+      pcBtn.type = "button"; pcBtn.className = "tchoice"; pcBtn.textContent = "💻 Computer exam";
+      pcBtn.onclick = function () { other.value = ""; base = 0; pcTimer = !pcTimer; applyTime(); };
+      m.appendChild(pcBtn);
       paintTime();
     }
     if (hasRem) {
@@ -882,10 +894,11 @@
   }
 
   /* ---------- Allowed time (after the seat) ---------- */
-  function dueISO() { var d = dueDate(); return d ? d.toISOString() : ""; }
+  function dueISO() { if (pcTimer) return PC_DUE; var d = dueDate(); return d ? d.toISOString() : ""; }
 
-  function setAllowed(min, cancelable) {
-    allowed = min;
+  function setAllowed(min, cancelable, pc) {
+    allowed = pc ? 0 : min;
+    pcTimer = !!pc;
     hideAllMenus();
     save();
     if (seat && seatOn() && !times.out) api("settime", seat, seatToken || times.in, { due: dueISO() }).catch(function () {});
@@ -929,6 +942,10 @@
     none.type = "button"; none.className = "none"; none.textContent = "No limit";
     none.onclick = function () { setAllowed(0, cancelable); };
     m.appendChild(none);
+    var pcb = document.createElement("button");
+    pcb.type = "button"; pcb.className = "none"; pcb.textContent = "💻 Computer exam";
+    pcb.onclick = function () { setAllowed(0, cancelable, true); };
+    m.appendChild(pcb);
     if (cancelable) {
       var c = document.createElement("button");
       c.type = "button"; c.className = "none"; c.textContent = "Cancel";
@@ -979,7 +996,7 @@
   function retagSeat(newIn) {
     if (seat && seatOn() && !times.out) {
       var old = seatToken || times.in;
-      var due = allowed ? capDue(parseShown(newIn), allowed).date.toISOString() : "";
+      var due = pcTimer ? PC_DUE : allowed ? capDue(parseShown(newIn), allowed).date.toISOString() : "";
       api("retag", seat, old, { newToken: newIn, due: due }).catch(function () {});
       seatToken = newIn;
     }
@@ -1026,6 +1043,7 @@
     fillBy("qOutBy", times.out ? initialsOf(times.out) : staff);
     el("qSeat").value = seat;
     el("qMin").value = allowed || "";
+    el("qPc").checked = pcTimer;
     var qm = el("qMult"); qm.innerHTML = "";
     cfg.multipliers.forEach(function (x) {
       var o = document.createElement("option"); o.value = x; o.textContent = "×" + x; qm.appendChild(o);
@@ -1110,7 +1128,8 @@
     }
     var newIn = restamp(inV, times.in, inBy);
     var newOut = restamp(outV, times.out, outBy);
-    var newDue = (newIn && newMin) ? capDue(parseShown(newIn), newMin).date.toISOString() : "";
+    var newPc = !!(newIn && el("qPc").checked && !newMin);
+    var newDue = newPc ? PC_DUE : (newIn && newMin) ? capDue(parseShown(newIn), newMin).date.toISOString() : "";
 
     var wasHeld = !!(seat && times.in && !times.out);
     var willHold = !!(newSeat && newIn && !newOut);
@@ -1122,6 +1141,7 @@
       times.in = newIn; times.out = newOut;
       seat = newSeat; seatToken = willHold ? newIn : (newSeat ? newIn : "");
       allowed = newIn ? newMin : 0;
+      pcTimer = newPc;
       reminders = cfg.reminders.concat(reminders).filter(function (o, i, a) { return a.indexOf(o) === i && qPicked.indexOf(o) > -1; });
       confirmed = [];
       closeQuick();
@@ -1168,7 +1188,7 @@
         return;
       }
       times.in = stamp();
-      allowed = 0;
+      allowed = 0; pcTimer = false;
       save();
       showCheckinDetails();
     } else if (el("inMenu").classList.contains("show") || el("inEdit").classList.contains("show")) {
@@ -1259,7 +1279,7 @@
     b.onclick = function () {
       var key = b.getAttribute("data-key");
       times[key] = "";
-      if (key === "in") { reminders = []; allowed = 0; releaseSeat(false); }  // clearing IN also clears reminders and seat
+      if (key === "in") { reminders = []; allowed = 0; pcTimer = false; releaseSeat(false); }  // clearing IN also clears reminders and seat
       confirmed = [];
       hideAllMenus();
       save();
@@ -1288,6 +1308,7 @@
       var m;
       if ((m = seg.match(outRe))) times.out = m[1].trim();
       else if ((m = seg.match(inRe))) { seat = (m[1] || "").toUpperCase(); times.in = m[2].trim(); seatToken = seat ? times.in : ""; }
+      else if (/Computer exam/i.test(seg)) pcTimer = true;
       else if (/^Due\b/.test(seg)) { var mm = seg.match(/\((\d+)\s*min\)/); allowed = mm ? +mm[1] : 0; dueSeg = seg; }
       else if (seg.charAt(0) === "✓") done.push(seg.slice(1).trim());
       else pend.push(seg);
@@ -1310,6 +1331,7 @@
 
   function restore(saved) {
     if (!saved || typeof saved !== "string") return;
+    pcTimer = false;
     if (saved.indexOf("•") > -1 || /^\s*(🔴|🟢)/.test(saved)) return restoreBullets(saved);
     saved = saved.replace(/<br\s*\/?>/gi, "\n");   // treat HTML line breaks as new lines
     times.in  = grab(saved, [cfg.inLabel, "In"]);

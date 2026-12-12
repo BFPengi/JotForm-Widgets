@@ -11,6 +11,7 @@
     --wa-bg: #fff4d6; --wa-ink: #7a5200; --wa-line: #f0c75e;
     --ov-bg: #fde7ea; --ov-ink: #9b1630; --ov-line: #ef8a9b;
     --el-bg: #e8f0fb; --el-ink: #164a8a; --el-line: #9dbbe6;
+    --pc-bg: #efe6fb; --pc-ink: #4a2380; --pc-line: #b79ae0;
   }
   * { box-sizing: border-box; }
   body { margin: 0; font-family: Arial, Helvetica, sans-serif; background: var(--bg); color: var(--ink); }
@@ -38,6 +39,7 @@
   .seat.wa { background: var(--wa-bg); border-color: var(--wa-line); color: var(--wa-ink); }
   .seat.ov { background: var(--ov-bg); border-color: var(--ov-line); color: var(--ov-ink); animation: pulse 1.6s ease-in-out infinite; }
   .seat.el { background: var(--el-bg); border-color: var(--el-line); color: var(--el-ink); }
+  .seat.pc { background: var(--pc-bg); border-color: var(--pc-line); color: var(--pc-ink); }
   @keyframes pulse { 50% { border-color: var(--ov-ink); box-shadow: 0 0 0 3px rgba(155,22,48,.15); } }
   .legend { display: flex; gap: 18px; flex-wrap: wrap; font-size: 13px; color: var(--muted); margin-top: 18px; }
   .legend i { display: inline-block; width: 14px; height: 14px; border-radius: 4px; vertical-align: -2px; margin-right: 6px; border: 1.5px solid; }
@@ -70,6 +72,7 @@
   .mseat.wa rect, .mseat.wa circle { fill: #ffd35c; stroke: #7a5200; stroke-width: 4; }
   .mseat.ov rect, .mseat.ov circle { fill: #f58ea0; stroke: #9b1630; stroke-width: 5; animation: mpulse 1.4s ease-in-out infinite; }
   .mseat.el rect, .mseat.el circle { fill: #a9c8f2; stroke: #164a8a; stroke-width: 4; }
+  .mseat.pc rect, .mseat.pc circle { fill: #d6c3f3; stroke: #4a2380; stroke-width: 4; }
   @keyframes mpulse { 50% { stroke-width: 10; } }
   .mseat.busy { cursor: pointer; }
   .mseat.unsaved rect, .mseat.unsaved circle { stroke-dasharray: 10 6; stroke: #6b2fb3 !important; }
@@ -87,6 +90,7 @@
   .srow.ok { background: var(--ok-bg); border-color: var(--ok-line); color: var(--ok-ink); }
   .srow.wa { background: var(--wa-bg); border-color: var(--wa-line); color: var(--wa-ink); }
   .srow.ov { background: var(--ov-bg); border-color: var(--ov-line); color: var(--ov-ink); }
+  .srow.pc { background: var(--pc-bg); border-color: var(--pc-line); color: var(--pc-ink); }
   .srow.el { background: var(--el-bg); border-color: var(--el-line); color: var(--el-ink); }
   .sempty { color: var(--muted); font-size: 14px; padding: 6px; }
   @media (max-width: 900px) { #mapView { flex-direction: column; } #side { width: 100%; max-height: none; } }
@@ -151,6 +155,7 @@
       <span><i style="background:var(--wa-bg);border-color:var(--wa-line)"></i><span id="warnLegend">Under 10 min</span></span>
       <span><i style="background:var(--ov-bg);border-color:var(--ov-line)"></i>Over time</span>
       <span><i style="background:var(--el-bg);border-color:var(--el-line)"></i>No time limit set (time elapsed)</span>
+      <span><i style="background:var(--pc-bg);border-color:var(--pc-line)"></i>💻 Computer exam (keeps its own time; time elapsed)</span>
       <span><i style="background:#fff;border-color:var(--line)"></i>Open</span>
       <span id="unsavedLegend" class="hidden">Dashed purple + UNSAVED = seat picked but the entry was never saved</span>
       <span>Click a taken seat to release it if it's stuck</span>
@@ -262,7 +267,11 @@
     d.title = "Click to release " + id + " if it's stuck";
     d.onclick = function () { askRelease(id); };
     var since = new Date(t.since);
-    if (t.due) {
+    if (isPc(t)) {
+      var pcMin = Math.max(0, Math.floor((now - since) / 60000));
+      d.className = "seat pc taken-click";
+      d.innerHTML = '<div class="id">' + id + badge + '</div><div class="t">💻 ' + fmtMin(pcMin) + ' in</div><div class="s">computer exam timer</div>';
+    } else if (t.due) {
       var due = effDue(t).due;
       var left = Math.ceil((due - now) / 60000);
       if (left < 0) {
@@ -399,6 +408,8 @@
   }
 
   // Short status text for a seat on the map, plus its color class
+  // The widget sends a due date in the year 2000 to mean "computer exam: the exam keeps its own time"
+  function isPc(t) { return !!(t && t.due && new Date(t.due).getFullYear() < 2005); }
   function effDue(t) {
     var due = new Date(t.due), close = closingFor(new Date(t.since));
     return due > close ? { due: close, closing: true } : { due: due, closing: due.getTime() === close.getTime() };
@@ -407,6 +418,10 @@
   function seatStatus(id, now) {
     var t = taken[id];
     if (!t) return { cls: "open", text: "" };
+    if (isPc(t)) {
+      var pm = Math.max(0, Math.floor((now - new Date(t.since)) / 60000));
+      return { cls: "pc", text: "💻" + shortMin(pm), since: new Date(t.since), pc: true, mins: pm };
+    }
     if (t.due) {
       var ed = effDue(t), due = ed.due, left = Math.ceil((due - now) / 60000);
       if (left < 0) return { cls: "ov", text: "+" + shortMin(-left), left: left, due: due, closing: ed.closing };
@@ -440,9 +455,9 @@
     soon.forEach(function (s) {
       var row = document.createElement("div");
       row.className = "srow " + s.st.cls;
-      var when = s.st.due ? "due " + clockTime(s.st.due) + (s.st.closing ? " · closing" : "") : "since " + clockTime(s.st.since);
+      var when = s.st.pc ? "computer exam · since " + clockTime(s.st.since) : s.st.due ? "due " + clockTime(s.st.due) + (s.st.closing ? " · closing" : "") : "since " + clockTime(s.st.since);
       if (s.st.unsaved) when = "⚠ entry not saved · " + when;
-      row.innerHTML = "<b>" + s.id + "</b><span>" + (s.st.cls === "ov" ? s.st.text + " over" : s.st.cls === "el" ? s.st.text + " in" : s.st.text + " left") +
+      row.innerHTML = "<b>" + s.id + "</b><span>" + (s.st.cls === "ov" ? s.st.text + " over" : s.st.pc ? "💻 " + shortMin(s.st.mins) + " in" : s.st.cls === "el" ? s.st.text + " in" : s.st.text + " left") +
                       "</span><small>" + when + "</small>";
       frag.appendChild(row);
     });
