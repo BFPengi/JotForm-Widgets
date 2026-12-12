@@ -522,12 +522,28 @@
   // Repeated resize requests make the Tables edit view jump.
   var lastHeight = 0, resizeQueued = false;
   var inCellBox = null;   // decided once settings load; null = not ready yet
+
+  // Zooming in shrinks the screen (in page pixels), so a 440 px box no longer fits and Tables
+  // flips it off-screen. Keep the box to about 40% of the visible screen height, never taller
+  // than the cellHeight setting and never shorter than 240 px; the content scrolls inside.
+  function fixedHeight() {
+    var max = cfg.cellHeight || 440, scr = (window.screen && screen.availHeight) || 0;
+    var fit = scr ? Math.round(scr * 0.4) : max;
+    return Math.max(240, Math.min(max, fit));
+  }
+  // Re-fit only when the zoom level changes (not when Jotform resizes the frame).
+  var lastZoom = window.devicePixelRatio || 1;
+  window.addEventListener("resize", function () {
+    var z = window.devicePixelRatio || 1;
+    if (Math.abs(z - lastZoom) > 0.01) { lastZoom = z; resize(); }
+  });
   function resize() {
     if (inCellBox === null) return;
     if (inCellBox) {
-      if (!lastHeight && window.JFCustomWidget) {
-        lastHeight = cfg.cellHeight || 440;
-        JFCustomWidget.requestFrameResize({ height: lastHeight });
+      var want = fixedHeight();
+      if (Math.abs(want - lastHeight) > 20 && window.JFCustomWidget) {
+        lastHeight = want;
+        JFCustomWidget.requestFrameResize({ height: want });
       }
       if (window.scrollY) window.scrollTo(0, 0);
       return;
