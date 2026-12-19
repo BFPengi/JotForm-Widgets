@@ -729,6 +729,7 @@
             "&token=" + encodeURIComponent(token || "") +
             (seatId ? "&seat=" + encodeURIComponent(seatId) : "") +
             (extra && extra.newToken ? "&newToken=" + encodeURIComponent(extra.newToken) : "") +
+            (extra && extra.from ? "&from=" + encodeURIComponent(extra.from) : "") +
             (extra && extra.due !== undefined ? "&due=" + encodeURIComponent(extra.due) : "") +
             (action === "assign" ? "&pending=1" : "") +
             "&t=" + Date.now();
@@ -971,7 +972,7 @@
     } else {
       var token = seatToken || times.in;
       seatMsg("Moving…");
-      api("assign", id, token).then(function (r) {
+      api("assign", id, token, { from: seat }).then(function (r) {
         if (r.ok) { taken = r.taken || {}; seat = id; seatToken = token; seatMsg(""); closeSeatPanel(); save(); }
         else if (r.error === "taken") { taken = r.taken || {}; seatMsg(id + " was just taken. Pick another seat."); paintSeats(); }
         else seatMsg("Seat tracker: " + r.error);
@@ -1151,13 +1152,16 @@
     if (!seatOn()) return commit();
 
     // Tracker updates: release, move, or re-tag the hold as needed
-    if (wasHeld && (!willHold || newSeat !== seat)) {
+    // Same check-in time + new seat: the tracker moves the hold (keeping its start time) via "from".
+    // Otherwise free the old seat first.
+    var moveFrom = (wasHeld && willHold && newSeat !== seat && newIn === oldToken) ? seat : "";
+    if (wasHeld && (!willHold || newSeat !== seat) && !moveFrom) {
       calls.push(api("release", seat, oldToken).catch(function () {}));
     }
     if (willHold && (!wasHeld || newSeat !== seat)) {
       qMsg("Saving…");
       Promise.all(calls).then(function () {
-        return api("assign", newSeat, newIn, { due: newDue });
+        return api("assign", newSeat, newIn, { due: newDue, from: moveFrom });
       }).then(function (r) {
         if (r.ok) { taken = r.taken || {}; qMsg(""); commit(); }
         else if (r.error === "taken") qMsg(newSeat + " is taken by another student.");
