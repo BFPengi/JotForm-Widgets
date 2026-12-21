@@ -93,12 +93,6 @@
   .seat.taken { background: #e0e0e0; color: #9e9e9e; border-color: #e0e0e0; cursor: not-allowed; text-decoration: line-through; }
   .seat.mine { background: #1565c0; color: #fff; border-color: #1565c0; }
   .legend span { margin-right: 10px; }
-  .seat.near { background: #fff4d6; border: 2px dashed #c77700; color: #7a5200; }
-  #nearWarn { margin: 4px 0 8px; padding: 8px 10px; border-radius: 6px; font-size: 13px; background: #fff4d6; color: #7a5200; border: 2px solid #c77700; }
-  #nearWarn button { padding: 7px 12px; font-size: 13px; margin: 8px 8px 0 0; }
-  #nearNote { font-size: 12px; color: #7a5200; margin-bottom: 6px; }
-  #nearNote:empty { display: none; }
-  #nearNote select { display: block; width: 100%; max-width: 480px; font-size: 14px; padding: 7px; margin-top: 4px; border: 2px solid #c77700; border-radius: 6px; background: #fff; }
   .timeNote { width: 100%; font-size: 13px; color: #1b5e20; font-weight: bold; }
   .timeNote:empty { display: none; }
 </style>
@@ -171,10 +165,8 @@
     <div class="seatTools">
       <b id="seatPrompt"></b>
       <label><input type="checkbox" id="dspsOnly"> DSPS equipment only</label>
-      <span class="legend"><span>🔍 magnifier</span><span>↕ adjustable</span><span>👁 hi-vis keyboard</span><span>🖨 scanner</span><span style="color:#9e9e9e">gray = taken</span><span style="color:#7a5200">⚠ = next to the same class</span></span>
+      <span class="legend"><span>🔍 magnifier</span><span>↕ adjustable</span><span>👁 hi-vis keyboard</span><span>🖨 scanner</span><span style="color:#9e9e9e">gray = taken</span></span>
     </div>
-    <div id="nearNote"></div>
-    <div id="nearWarn" class="hidden"></div>
     <div id="seatScroll">
       <div class="seatGroup">Computers</div>
       <div class="seatGrid" id="gridC"></div>
@@ -779,9 +771,11 @@
             (extra && extra.due !== undefined ? "&due=" + encodeURIComponent(extra.due) : "") +
             (action === "assign" ? "&pending=1" : "") +
             (info && info.exam ? "&exam=" + encodeURIComponent(info.exam) : "") +
-            (seat && times.in && !times.out ? "&own=" + encodeURIComponent(seat) : "") +
             "&t=" + Date.now();
-    return fetch(cfg.seatApi + q).then(function (r) { return r.json(); });
+    var stop = new AbortController(), timer = setTimeout(function () { stop.abort(); }, 20000);     // never wait forever
+    return fetch(cfg.seatApi + q, { signal: stop.signal }).then(function (r) { return r.json(); }).then(
+      function (r) { clearTimeout(timer); return r; },
+      function (e) { clearTimeout(timer); throw e; });
   }
 
   // Send the due time to the tracker, so the room board's countdown matches
@@ -791,9 +785,7 @@
 
   /* ---------- This entry's exam: length, multiplier, class ---------- */
   var info = null;         // { min, mult, pc (computer exam), exam: "BIOL 107 | Mansfield | EXAM 4" }, read once when first needed
-  var infoAsked = null, infoError = "";
-
-  function hasExam() { return !!(info && info.exam); }
+  var infoAsked = null;
 
   // Which entry is open. Some views leave the ID out, so ask the form for its "Student Submission ID"
   // field (question 130; the widget setting "idField" changes it). Views that can't answer never reply.
@@ -816,7 +808,6 @@
 
   function loadInfo() {
     if (infoAsked) return infoAsked;
-    if (info) return Promise.resolve(info);                // picked from the list, or remembered by the tracker
     if (!seatOn()) return Promise.resolve(null);
     infoAsked = findSid().then(function (sid) {
       if (!sid) throw new Error("this view doesn't say which entry is open");
@@ -824,124 +815,12 @@
     }).then(function (r) { return r.json(); }).then(function (r) {
       if (!r.ok || !r.info) throw new Error(r.error || "the seat tracker needs the new version");
       info = r.info;
-      infoError = info.exam ? "" : "the entry has no course or instructor";
       return info;
-    }).catch(function (e) {
+    }).catch(function () {
       infoAsked = null;                                    // try again next time
-      infoError = String(e && e.message || e);
-      return info;
+      return null;
     });
     return infoAsked;
-  }
-
-  /* ---------- Exam picker: for views that don't say which entry is open ---------- */
-  var exams = [], examState = "";          // "", "loading", "ready", "none"
-
-  function loadExams() {
-    if (examState === "loading" || examState === "ready") return;
-    examState = "loading";
-    renderPicker();
-    fetch(cfg.seatApi + "?action=exams&key=" + encodeURIComponent(cfg.seatKey) + "&t=" + Date.now()).then(function (r) { return r.json(); }).then(function (r) {
-      if (!r.ok || !r.exams) throw new Error(r.error || "the seat tracker needs the new version");
-      exams = r.exams;
-      if (!exams.length) throw new Error("no exams are scheduled today");
-      examState = "ready";
-      renderPicker();
-      if (askedSeat) askExam(askedSeat);          // replace "still loading"
-    }).catch(function (e) {
-      examState = "none";
-      if (askedSeat) hideNear();
-      infoError = infoError + "; exam list: " + String(e && e.message || e);
-      renderPicker();
-    });
-  }
-
-  function renderPicker() {
-    var box = el("nearNote");
-    box.textContent = "";
-    if (hasExam() && !info.picked) return resize();
-    if (examState === "loading") { box.textContent = "Loading today's exams…"; return resize(); }
-    if (examState !== "ready") {
-      if (infoError) box.textContent = "⚠ Can't warn about the same class sitting together: " + infoError + ".";
-      return resize();
-    }
-    box.textContent = "Which exam is this student taking? (so you're warned about the same class nearby)";
-    var sel = document.createElement("select");
-    sel.id = "examPick";
-    sel.appendChild(new Option("Choose the exam…", ""));
-    exams.forEach(function (x, i) {
-      sel.appendChild(new Option(x.exam.split("|").map(function (t) { return t.trim(); }).filter(Boolean).join(" · ") + (x.pc ? " (computer)" : ""), i));
-      if (info && info.picked === x) sel.value = String(i);
-    });
-    sel.onchange = function () {
-      var x = exams[+sel.value];
-      hideNear();
-      near = {}; nearKnown = false;
-      info = sel.value === "" ? null : { min: x.min, mult: 1, pc: x.pc, exam: x.exam, picked: x };
-      paintSeats();
-      if (info) refreshSeats();
-    };
-    box.appendChild(sel);
-    resize();
-  }
-
-  // Tapped a seat before choosing the exam
-  function askExam(id) {
-    askedSeat = id;
-    var w = el("nearWarn");
-    w.textContent = examState === "loading" ? "Today's exams are still loading. Wait a moment, then tap " + id + " again."
-      : "Choose this student's exam in the box above, then tap " + id + " again.";
-    w.appendChild(document.createElement("br"));
-    var b = document.createElement("button");
-    b.type = "button"; b.className = "none"; b.textContent = "Seat at " + id + " without checking";
-    b.onclick = function () { hideNear(); seatNow(id, true); };
-    w.appendChild(b);
-    w.classList.remove("hidden");
-    el("wrap").scrollTop = Math.max(0, el("nearNote").offsetTop - 10);
-    resize();
-  }
-  function needsExam() { return !hasExam() && (examState === "ready" || examState === "loading"); }
-
-  /* ---------- Same class side by side ---------- */
-  var near = {}, nearKnown = false;      // open seat -> [{ seat, exam }] of the same class next to it
-
-  function takeSeats(r) {
-    taken = r.taken || {};
-    if (r.near) { near = r.near; nearKnown = true; }
-    // already seated: the tracker remembers this student's exam
-    if (r.exam && !hasExam()) { info = Object.assign({ min: 0, mult: 1, pc: false }, info, { exam: r.exam }); renderPicker(); }
-  }
-
-  // Makes sure "near" is filled in, but never holds up a check-in for more than 6 seconds
-  function checkNear() {
-    return Promise.race([
-      loadInfo().then(function (i) { if (i && i.exam && !nearKnown) return refreshSeats(); }),
-      new Promise(function (done) { setTimeout(done, 6000); })
-    ]);
-  }
-
-  function nearText(id) {
-    if (!near[id] || !near[id].length) return "";
-    var cls = info.exam.split("|").slice(0, 2).map(function (x) { return x.trim(); }).join(" · ");
-    return "⚠ " + id + " is next to " + near[id].map(function (n) { return n.seat + (n.exam ? " (" + n.exam + ")" : ""); }).join(" and ") +
-           ", same class: " + cls + ".";
-  }
-
-  var askedSeat = "";          // seat waiting for the exam to be chosen
-  function hideNear() { askedSeat = ""; el("nearWarn").classList.add("hidden"); }
-
-  function askNear(id) {
-    var w = el("nearWarn");
-    w.textContent = nearText(id) + " This student: " + (info.exam.split("|").slice(2).join("|").trim() || "no exam name") + ".";
-    w.appendChild(document.createElement("br"));
-    [["Pick another seat", "done", hideNear], ["Seat at " + id + " anyway", "none", function () { hideNear(); seatNow(id, true); }]].forEach(function (c) {
-      var b = document.createElement("button");
-      b.type = "button"; b.className = c[1]; b.textContent = c[0]; b.onclick = c[2];
-      w.appendChild(b);
-    });
-    w.classList.remove("hidden");
-    el("wrap").scrollTop = Math.max(0, w.offsetTop - 10);
-    resize();
   }
 
   function renderSeatLine() {
@@ -965,10 +844,9 @@
       b.type = "button";
       var t = taken[id];
       var mine = (id === seat && !times.out) || (t && t.mine);
-      var close = !t && !mine && nearText(id);
-      b.className = "seat " + id.slice(-1) + (badge ? " dsps" : "") + (mine ? " mine" : (t ? " taken" : "")) + (close ? " near" : "");
-      b.innerHTML = (close ? "⚠" : "") + id + (badge ? '<span class="badge">' + badge + "</span>" : "");
-      b.title = [badge && SEAT_INFO[badge], close].filter(Boolean).join(" · ");
+      b.className = "seat " + id.slice(-1) + (badge ? " dsps" : "") + (mine ? " mine" : (t ? " taken" : ""));
+      b.innerHTML = id + (badge ? '<span class="badge">' + badge + "</span>" : "");
+      b.title = badge ? SEAT_INFO[badge] : "";
       if (t && !mine) {
         var since = new Date(t.since);
         b.title = "Taken since " + since.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
@@ -985,7 +863,7 @@
 
   function refreshSeats() {
     return api("list", "", seatToken).then(function (r) {
-      if (r.ok) { takeSeats(r); seatMsg(""); }
+      if (r.ok) { taken = r.taken || {}; seatMsg(""); }
       else seatMsg("Seat tracker: " + r.error);
       paintSeats();
     }).catch(function () {
@@ -1000,14 +878,9 @@
     hideAllMenus();
     el("seatPanel").classList.remove("hidden");
     renderSeatLine();
-    hideNear();
     paintSeats();
     refreshSeats();
-    // once the exam is known, ask again so seats next to the same class are marked
-    loadInfo().then(function (i) {
-      if (hasExam()) renderPicker(); else loadExams();
-      if (i && i.exam && !nearKnown && seatPanelOpen()) refreshSeats();
-    });
+    loadInfo();                      // in the background, so the exam time is ready after the seat is tapped
     clearInterval(seatTimer);
     seatTimer = setInterval(refreshSeats, 20000);   // keep taken seats current while open
   }
@@ -1029,6 +902,20 @@
     save();
     showCheckinDetails();
     autoTime();
+  }
+
+  // The tracker may have filled in the time after this entry was last saved here: show it, so a later
+  // change in this box doesn't remove it.
+  function adoptDue() {
+    if (!seatOn() || !seat || !times.in || times.out || allowed || pcTimer) return;
+    var at = times.in;
+    api("list", "", seatToken).then(function (r) {
+      var t = r.ok && r.taken && r.taken[seat];
+      if (!t || !t.mine || !t.due || times.in !== at || times.out || allowed || pcTimer) return;
+      if (new Date(t.due).getFullYear() < 2005) pcTimer = true;
+      else allowed = Math.max(0, Math.round((new Date(t.due) - parseShown(times.in)) / 60000));
+      save();
+    }).catch(function () {});
   }
 
   // Fill in the exam length and multiplier from the entry, unless staff already chose something.
@@ -1066,10 +953,10 @@
       });
       noLimit.classList.toggle("on", !base && !pcTimer);
       pcBtn.classList.toggle("on", pcTimer);
-      note.textContent = base ? (startMin && base === startMin ? (info && info.picked ? "From the exam list: " : "From the entry: ") : "") + timeSum(base, mult) +
-          (info && info.picked && mult === 1 ? ". Tap extended time if the student has it." : "")
-        : pcTimer && info && info.pc ? "Computer exam, from the " + (info.picked ? "exam list" : "entry") + (info.min ? " (listed length: " + info.min + " min)" : "") + "."
-        : startMult && !pcTimer && !(info && info.min) ? "×" + startMult + " from the entry. It has no exam length yet, so pick one." : "";
+      note.textContent = base ? (startMin && base === startMin ? "From the entry: " : "") + timeSum(base, mult)
+        : pcTimer && info && info.pc ? "Computer exam, from the entry" + (info.min ? " (listed length: " + info.min + " min)" : "") + "."
+        : startMult && !pcTimer && !(info && info.min) ? "×" + startMult + " from the entry. It has no exam length yet, so pick one."
+        : !info && !pcTimer && !timeTouched && seat ? "Leave this blank to use the time and multiplier in the entry. The room board adds them about a minute after you close this box." : "";
     }
     // Apply the current choice right away: save the entry and update the tracker/board
     function applyTime() {
@@ -1205,36 +1092,17 @@
     showMenu("timeMenu");
   }
 
-  var picking = false;             // a seat is being checked or assigned: ignore more taps
+  var picking = false;             // a seat is being assigned: ignore more taps
 
-  // Warn first when the seat is next to someone from the same class
   function pickSeat(id) {
     if (needStaff() || picking) return;
     picking = true;
-    hideNear();
-    seatMsg("Checking " + id + "…");
-    checkNear().then(function () {
-      picking = false;
-      seatMsg("");
-      if (!seatPanelOpen()) return;
-      if (needsExam()) askExam(id);
-      else if (nearText(id)) askNear(id);
-      else seatNow(id, false);
-    });
-  }
-
-  // warned = staff already saw the same-class warning for this seat
-  function seatNow(id, warned) {
-    if (picking) return;
-    picking = true;
-    // another desk may have just seated the same class next door
-    function lateWarning() { if (!warned && nearText(id)) seatMsg(nearText(id)); }
     if (seatMode === "checkin") {
       var inStamp = stamp();
       seatMsg("Checking in…");
       api("assign", id, inStamp).then(function (r) {
         picking = false;
-        if (r.ok) { takeSeats(r); seatMsg(""); finishCheckIn(inStamp, id); lateWarning(); }
+        if (r.ok) { taken = r.taken || {}; seatMsg(""); finishCheckIn(inStamp, id); }
         else if (r.error === "taken") { taken = r.taken || {}; seatMsg(id + " was just taken. Pick another seat."); paintSeats(); }
         else seatMsg("Seat tracker: " + r.error);
       }).catch(function () {
@@ -1247,7 +1115,7 @@
       seatMsg("Moving…");
       api("assign", id, token, { from: seat }).then(function (r) {
         picking = false;
-        if (r.ok) { takeSeats(r); seat = id; seatToken = token; seatMsg(""); closeSeatPanel(); save(); lateWarning(); }
+        if (r.ok) { taken = r.taken || {}; seat = id; seatToken = token; seatMsg(""); closeSeatPanel(); save(); }
         else if (r.error === "taken") { taken = r.taken || {}; seatMsg(id + " was just taken. Pick another seat."); paintSeats(); }
         else seatMsg("Seat tracker: " + r.error);
       }).catch(function () {
@@ -1303,7 +1171,7 @@
 
 
   /* ---------- Quick edit: fix several things at once ---------- */
-  var qPicked = [], qMinShown = "", qInShown = "", qSeatOk = "";    // qSeatOk = seat already checked for the same class
+  var qPicked = [], qMinShown = "", qInShown = "";
   function toLocalInput(text) {
     if (!text) return "";
     var d = parseShown(text);
@@ -1319,7 +1187,7 @@
     fillBy("qOutBy", times.out ? initialsOf(times.out) : staff);
     el("qSeat").value = seat;
     el("qMin").value = allowed ? withoutBuffer(allowed) : "";       // the buffer is added back on Save
-    qMinShown = el("qMin").value; qInShown = el("qIn").value; qSeatOk = "";
+    qMinShown = el("qMin").value; qInShown = el("qIn").value;
     el("qPc").checked = pcTimer;
     fillQMult(1);
     if (!times.in) loadInfo().then(function (i) {                   // new check-in: fill in from the entry
@@ -1425,19 +1293,6 @@
     var oldToken = seatToken || times.in;
     var calls = [];
 
-    // New seat: check for the same class next to it, once per seat
-    if (seatOn() && willHold && (!wasHeld || newSeat !== seat) && qSeatOk !== newSeat) {
-      qMsg("Checking " + newSeat + "…");
-      checkNear().then(function () {
-        if (el("quick").classList.contains("hidden")) return;
-        qSeatOk = newSeat;
-        if (nearText(newSeat)) qMsg(nearText(newSeat) + " Tap Save again to use it anyway, or change the seat.");
-        else if (!hasExam()) qMsg("Can't check for the same class near " + newSeat + " here. Use the seat chart to be warned, or tap Save again to continue.");
-        else el("qSave").onclick();
-      });
-      return;
-    }
-
     function commit() {
       if (wasHeld && !willHold) { /* released below */ }
       times.in = newIn; times.out = newOut;
@@ -1464,7 +1319,7 @@
       Promise.all(calls).then(function () {
         return api("assign", newSeat, newIn, { due: newDue, from: moveFrom });
       }).then(function (r) {
-        if (r.ok) { takeSeats(r); qMsg(""); commit(); }
+        if (r.ok) { taken = r.taken || {}; qMsg(""); commit(); }
         else if (r.error === "taken") qMsg(newSeat + " is taken by another student.");
         else qMsg("Seat tracker: " + r.error);
       }).catch(function () { qMsg(""); commit(); });
@@ -1686,6 +1541,7 @@
     loaded = true;
     render();
     confirmSeat();
+    adoptDue();
     if (cfg.autoSeat && seatOn() && !times.in) openSeatPanel("checkin");
 
     JFCustomWidget.subscribe("submit", function () {
