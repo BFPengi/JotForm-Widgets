@@ -85,6 +85,18 @@
   #side h3 { margin: 0 0 8px; font-size: 14px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; }
   .srow { display: grid; grid-template-columns: 52px 1fr; gap: 0 8px; padding: 7px 8px; border-radius: 8px; margin-bottom: 5px; border: 1.5px solid var(--line); }
   .srow b { grid-row: span 2; font-size: 18px; align-self: center; }
+  .srow.named b { grid-row: span 4; }
+  .srow span, .srow small, .seat .who { overflow-wrap: anywhere; }
+  .seat .who { font-size: 13px; font-weight: bold; margin-top: 4px; }
+  .mwho { font: bold 14px Arial, sans-serif; text-anchor: middle; dominant-baseline: middle; fill: #111; }
+  .mcls { font: 13px Arial, sans-serif; text-anchor: middle; dominant-baseline: middle; fill: #111; }
+  .mseat.named .mnum { font-size: 17px; }
+  .mseat.named .mtime { font-size: 16px; }
+  .mseat.c.named .mnum { text-anchor: start; }
+  .mseat.c.named .mtime { text-anchor: end; }
+  .mclash circle { fill: #c77700 !important; stroke: #fff !important; stroke-width: 2 !important; animation: none !important; }
+  .mclash text { font: bold 17px Arial, sans-serif; text-anchor: middle; dominant-baseline: central; fill: #fff; }
+  .clashline { color: #8a4b00 !important; font-weight: bold; opacity: 1 !important; }
   .srow span { font-weight: bold; font-size: 15px; }
   .srow small { color: inherit; opacity: .8; font-size: 12px; }
   .srow.ok { background: var(--ok-bg); border-color: var(--ok-line); color: var(--ok-ink); }
@@ -113,6 +125,8 @@
   <input id="cfgApi" type="text" placeholder="https://script.google.com/macros/s/.../exec">
   <label for="cfgKey">Seat tracker key</label>
   <input id="cfgKey" type="password">
+  <label for="cfgNames">Board key: shows student name, CCN and professor (staff-only screens; leave blank to hide)</label>
+  <input id="cfgNames" type="password">
   <button type="button" id="cfgSave">Start board</button>
   <p id="cfgMsg" style="color:var(--ov-ink);font-size:13px"></p>
 </div>
@@ -120,6 +134,7 @@
 <div id="confirm" class="hidden">
   <div class="box">
     <h3 id="cTitle">Release seat?</h3>
+    <p id="cWho" style="color:var(--ink);font-weight:bold"></p>
     <p>Only do this if the seat is actually empty, for example after a glitch or an entry that was closed without saving. The student's entry is not changed.</p>
     <button type="button" id="yesBtn">Release</button>
     <button type="button" id="noBtn">Cancel</button>
@@ -158,6 +173,7 @@
       <span><i style="background:var(--pc-bg);border-color:var(--pc-line)"></i>💻 Computer exam (keeps its own time; time elapsed)</span>
       <span><i style="background:#fff;border-color:var(--line)"></i>Open</span>
       <span id="unsavedLegend" class="hidden">Dashed purple + UNSAVED = seat picked but the entry was never saved</span>
+      <span><b style="color:#c77700">!</b> Same class (course and instructor) in a neighboring seat</span>
       <span>Click a taken seat to release it if it's stuck</span>
       <span>🔍 magnifier &nbsp; ↕ height adjustable &nbsp; 👁 hi-vis keyboard &nbsp; 🖨 scanner</span>
     </div>
@@ -176,7 +192,7 @@
   /* ---------------- Room setup ---------------- */
   var SEATS_C = 59, SEATS_T = 12;
   var SEAT_BADGES = { "6C": "🔍↕", "12C": "🔍↕", "13C": "🔍↕", "7C": "↕", "4C": "👁", "1C": "🖨" };
-  var POLL_SECONDS = 10;
+  var POLL_SECONDS = 5;
 
   // Closing: 2:00 pm Friday and Saturday, 5:00 pm other days.
   // Override in the address, e.g. room-board.html?closing=Fri 2pm, Sat 2pm, 5pm
@@ -211,18 +227,47 @@
 
   var cfg = {
     api: params.get("api") || store("tpcBoardApi") || "",
-    key: params.get("key") || store("tpcBoardKey") || ""
+    key: params.get("key") || store("tpcBoardKey") || "",
+    names: store("tpcBoardNamesKey") || ""      // board key; never read from the address, so it isn't left in history
   };
+  var detailsNote = "";    // why student details aren't showing, if they should be
+
+  // Student details come from what people typed into the form, so always escape them
+  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return "&#" + c.charCodeAt(0) + ";"; }); }
+  function whoOf(id) { return (cfg.names && taken[id] && taken[id].who) || null; }
+  function classLine(w) { return [w.ccn && "CCN " + w.ccn, w.prof].filter(Boolean).join(" · "); }
+
+  // Neighbors in the same class, worked out by the seat tracker
+  function clashText(id) { var c = taken[id] && taken[id].clash; return c && c.length ? "Same class as " + c.join(", ") : ""; }
 
   var taken = {};          // seat -> { since, due }
   var lastOk = 0;
 
   /* ---------------- Data ---------------- */
-  var polling = 0;                 // requests still waiting for an answer
+  function namesParam() { return cfg.names ? "&bkey=" + encodeURIComponent(cfg.names) : ""; }
+
+  var polling = 0;                // requests still waiting for an answer
   var POLL_TIMEOUT = 30000;        // give up on a stuck request so updates can resume
 
+  // Seats come first (look=0). When the tracker says there are new names to look up, ask for those
+  // separately, so a new check-in or seat change never waits for Jotform.
+  var looking = false;
+  function lookUpNames() {
+    if (looking) return;
+    looking = true;
+    var stop = new AbortController(), timer = setTimeout(function () { stop.abort(); }, 60000);
+    fetch(listUrl(), { signal: stop.signal }).then(function (r) { return r.json(); }).catch(function () {}).then(function () {
+      clearTimeout(timer);
+      looking = false;
+      poll().catch(function () {});            // the names are remembered by the tracker now
+    });
+  }
+  function listUrl() {
+    return cfg.api + "?action=list&key=" + encodeURIComponent(cfg.key) + "&token=board" + namesParam() + "&t=" + Date.now();
+  }
+
   function poll() {
-    var url = cfg.api + "?action=list&key=" + encodeURIComponent(cfg.key) + "&token=board&t=" + Date.now();
+    var url = listUrl() + "&look=0";
     var stop = new AbortController();
     var stopTimer = setTimeout(function () { stop.abort(); }, POLL_TIMEOUT);
     function finished() { clearTimeout(stopTimer); polling--; }
@@ -237,7 +282,9 @@
       if (!r.ok) throw new Error(r.error || "error");
       taken = r.taken || {};
       lastOk = Date.now();
+      detailsNote = !cfg.names || r.details === "ok" ? "" : (r.details || "the seat tracker needs the new version");
       draw();
+      if (r.more) lookUpNames();
       return r;
     }).catch(function (e) {
       setStatus();
@@ -249,12 +296,12 @@
     var s = el("status");
     if (!lastOk) { s.textContent = "Can't reach the seat tracker yet…"; s.className = "bad"; return; }
     var age = Math.round((Date.now() - lastOk) / 1000);
-    if (age > POLL_SECONDS * 3) {
+    if (age > 30) {
       s.textContent = "⚠ Not updating: last update " + Math.round(age / 60) + " min ago. Check the internet connection.";
       s.className = "bad";
     } else {
-      s.textContent = "Updated " + age + "s ago · refreshes every " + POLL_SECONDS + "s";
-      s.className = "";
+      s.textContent = "Updated " + age + "s ago · refreshes every " + POLL_SECONDS + "s" + (detailsNote ? " · ⚠ Student details: " + detailsNote : "");
+      s.className = detailsNote ? "bad" : "";
     }
   }
 
@@ -302,7 +349,11 @@
         cls = "el"; time = fmtMin(inMin) + " in"; sub = "since " + clockTime(since);
       }
     }
-    var html = '<div class="id">' + id + badge + '</div><div class="t">' + time + "</div>" + (sub ? '<div class="s">' + sub + "</div>" : "");
+    var w = whoOf(id);
+    var html = '<div class="id">' + id + badge + "</div>" +
+      (w ? '<div class="who">' + esc(w.name) + '</div><div class="s">' + esc(classLine(w)) + "</div>" : "") +
+      '<div class="t">' + time + "</div>" + (sub ? '<div class="s">' + sub + "</div>" : "") +
+      (clashText(id) ? '<div class="s clashline">⚠ ' + esc(clashText(id)) + "</div>" : "");
     var c = cards[id];
     if (c.cls !== cls) {
       c.cls = cls;
@@ -418,14 +469,20 @@
     num.textContent = n + (id.slice(-1) === "T" ? "T" : "");
     if (SEAT_BADGES[id]) {
       var bd = svgEl("text", { x: w / 2 - 6, y: -h / 2 + 13, class: "mbadge" }, g);
+      g.badge = bd;
       bd.textContent = SEAT_BADGES[id];
     }
     var time = svgEl("text", { y: 18, class: "mtime" }, g);
+    var who = svgEl("text", { y: 1, class: "mwho" }, g);
+    var course = svgEl("text", { class: "mcls" }, g), prof = svgEl("text", { class: "mcls" }, g);
     var flag = svgEl("text", { y: h / 2 - 8, class: "mflag" }, g);
+    var clash = svgEl("g", { class: "mclash hidden", transform: "translate(" + (-w / 2 + 3) + " " + (-h / 2 + 3) + ")" }, g);
+    svgEl("circle", { r: 11 }, clash);
+    svgEl("text", {}, clash).textContent = "!";
     var title = svgEl("title", {}, g);
     title.textContent = id;
     g.addEventListener("click", function () { if (taken[id]) askRelease(id); });
-    mapSeats[id] = { g: g, time: time, flag: flag, title: title, kind: id.slice(-1).toLowerCase() };
+    mapSeats[id] = { g: g, w: w, h: h, badge: g.badge, course: course, prof: prof, clash: clash, num: num, who: who, time: time, flag: flag, title: title, kind: id.slice(-1).toLowerCase() };
   }
 
   // Short status text for a seat on the map, plus its color class
@@ -453,17 +510,42 @@
   }
   function shortMin(m) { return m < 60 ? m + "m" : Math.floor(m / 60) + "h" + ("0" + (m % 60)).slice(-2); }
 
+  function clip(t, n) { t = String(t || ""); return t.length > n ? t.slice(0, n - 1) + "…" : t; }
+
+  // Where the text goes on a seat. With a student's details: number and time, then name, course, instructor.
+  function placeText(ms, named) {
+    if (ms.named === named) return;
+    ms.named = named;
+    function at(e, x, y) { e.setAttribute("x", x); e.setAttribute("y", y); }
+    var comp = ms.kind === "c";
+    if (!named) { at(ms.num, 0, -12); at(ms.time, 0, 18); }
+    else if (comp) {                                     // computers are wide: number left, time right
+      at(ms.num, -ms.w / 2 + 14, -20); at(ms.time, ms.w / 2 - 6, -20);
+      at(ms.who, 0, -3); at(ms.course, 0, 11); at(ms.prof, 0, 25);
+    } else {                                             // tables are tall: one line each
+      var gap = ms.h > 100 ? 21 : 15.5;
+      at(ms.num, 0, -2 * gap); at(ms.who, 0, -gap); at(ms.course, 0, 0); at(ms.prof, 0, gap); at(ms.time, 0, 2 * gap);
+    }
+    if (ms.badge) at(ms.badge, named && comp ? 7 : ms.w / 2 - 6, named && comp ? -20 : -ms.h / 2 + 13);
+  }
+
   function drawMap(now) {
     buildMap();
     var soon = [];
     Object.keys(mapSeats).forEach(function (id) {
-      var ms = mapSeats[id], st = seatStatus(id, now);
+      var ms = mapSeats[id], st = seatStatus(id, now), w = whoOf(id), last = w ? w.last || w.name : "";
       var unsaved = SHOW_UNSAVED && taken[id] && taken[id].saved === false && (now - new Date(taken[id].since)) > UNSAVED_GRACE_MIN * 60000;
-      ms.g.setAttribute("class", "mseat " + ms.kind + " " + st.cls + (taken[id] ? " busy" : "") + (unsaved ? " unsaved" : ""));
-      ms.time.textContent = st.text;
+      ms.g.setAttribute("class", "mseat " + ms.kind + " " + st.cls + (taken[id] ? " busy" : "") + (unsaved ? " unsaved" : "") + (last ? " named" : ""));
+      placeText(ms, !!last);
+      ms.who.textContent = clip(last, 11);
+      ms.course.textContent = last ? clip(w.ccn, 12) : "";
+      ms.prof.textContent = last ? clip(w.prof, 12) : "";
+      ms.time.textContent = last && st.pc ? shortMin(st.mins) : st.text;     // purple already means computer exam
+      var clash = clashText(id);
+      ms.clash.setAttribute("class", "mclash" + (clash ? "" : " hidden"));
       ms.flag.textContent = unsaved ? "UNSAVED" : "";
       if (taken[id]) st.unsaved = unsaved;
-      ms.title.textContent = id + (taken[id] ? " · click to release if stuck" : " · open");
+      ms.title.textContent = id + (last ? " · " + w.name + " · " + classLine(w) : "") + (clash ? " · " + clash : "") + (taken[id] ? " · click to release if stuck" : " · open");
       if (taken[id]) soon.push({ id: id, st: st });
     });
     // side list: soonest due first, then elapsed-only seats
@@ -475,11 +557,12 @@
     var frag = document.createDocumentFragment();
     soon.forEach(function (s) {
       var row = document.createElement("div");
-      row.className = "srow " + s.st.cls;
+      var w = whoOf(s.id);
+      row.className = "srow " + s.st.cls + (w ? " named" : "");
       var when = s.st.pc ? "computer exam · since " + clockTime(s.st.since) : s.st.due ? "due " + clockTime(s.st.due) + (s.st.closing ? " · closing" : "") : "since " + clockTime(s.st.since);
       if (s.st.unsaved) when = "⚠ entry not saved · " + when;
-      row.innerHTML = "<b>" + s.id + "</b><span>" + (s.st.cls === "ov" ? s.st.text + " over" : s.st.pc ? "💻 " + shortMin(s.st.mins) + " in" : s.st.cls === "el" ? s.st.text + " in" : s.st.text + " left") +
-                      "</span><small>" + when + "</small>";
+      row.innerHTML = "<b>" + s.id + "</b>" + (w ? "<span>" + esc(w.name) + "</span><small>" + esc(classLine(w)) + "</small>" : "") + "<span>" + (s.st.cls === "ov" ? s.st.text + " over" : s.st.pc ? "💻 " + shortMin(s.st.mins) + " in" : s.st.cls === "el" ? s.st.text + " in" : s.st.text + " left") +
+                      "</span><small>" + when + (clashText(s.id) ? '<br><span class="clashline" style="font-size:12px">⚠ ' + esc(clashText(s.id)) + "</span>" : "") + "</small>";
       frag.appendChild(row);
     });
     if (!soon.length) { var e = document.createElement("div"); e.className = "sempty"; e.textContent = "No one checked in"; frag.appendChild(e); }
@@ -505,13 +588,15 @@
   function askRelease(id) {
     releasing = id;
     el("cTitle").textContent = "Release " + id + "?";
+    var w = whoOf(id);
+    el("cWho").textContent = w ? [w.name, classLine(w)].filter(Boolean).join(" · ") : "";
     el("cMsg").textContent = "";
     el("confirm").classList.remove("hidden");
   }
   el("noBtn").onclick = function () { el("confirm").classList.add("hidden"); };
   el("yesBtn").onclick = function () {
     var url = cfg.api + "?action=forcerelease&key=" + encodeURIComponent(cfg.key) +
-              "&seat=" + encodeURIComponent(releasing) + "&token=board&t=" + Date.now();
+              "&seat=" + encodeURIComponent(releasing) + "&token=board" + namesParam() + "&t=" + Date.now();
     el("cMsg").textContent = "Releasing…";
     fetch(url).then(function (r) { return r.json(); }).then(function (r) {
       if (!r.ok) throw new Error(r.error);
@@ -527,6 +612,7 @@
     el("setup").classList.remove("hidden");
     el("cfgApi").value = cfg.api;
     el("cfgKey").value = cfg.key;
+    el("cfgNames").value = cfg.names;
     el("cfgMsg").textContent = msg || "";
   }
 
@@ -549,6 +635,8 @@
     if (!cfg.key) { el("cfgMsg").textContent = "Enter the key."; return; }
     store("tpcBoardApi", cfg.api);
     store("tpcBoardKey", cfg.key);
+    cfg.names = el("cfgNames").value.trim();
+    store("tpcBoardNamesKey", cfg.names);
     startBoard();
   };
   el("cfgBtn").onclick = function () { showSetup(); };
