@@ -93,6 +93,13 @@
   .seat.taken { background: #e0e0e0; color: #9e9e9e; border-color: #e0e0e0; cursor: not-allowed; text-decoration: line-through; }
   .seat.mine { background: #1565c0; color: #fff; border-color: #1565c0; }
   .legend span { margin-right: 10px; }
+  .seat.near { background: #fff4d6; border: 2px dashed #c77700; color: #7a5200; }
+  #nearWarn { margin: 4px 0 8px; padding: 8px 10px; border-radius: 6px; font-size: 13px; background: #fff4d6; color: #7a5200; border: 2px solid #c77700; }
+  #nearWarn button { padding: 7px 12px; font-size: 13px; margin: 8px 8px 0 0; }
+  #nearNote { font-size: 12px; color: #7a5200; margin-bottom: 6px; }
+  #nearNote:empty { display: none; }
+  .timeNote { width: 100%; font-size: 13px; color: #1b5e20; font-weight: bold; }
+  .timeNote:empty { display: none; }
 </style>
 </head>
 <body>
@@ -163,8 +170,10 @@
     <div class="seatTools">
       <b id="seatPrompt"></b>
       <label><input type="checkbox" id="dspsOnly"> DSPS equipment only</label>
-      <span class="legend"><span>🔍 magnifier</span><span>↕ adjustable</span><span>👁 hi-vis keyboard</span><span>🖨 scanner</span><span style="color:#9e9e9e">gray = taken</span></span>
+      <span class="legend"><span>🔍 magnifier</span><span>↕ adjustable</span><span>👁 hi-vis keyboard</span><span>🖨 scanner</span><span style="color:#9e9e9e">gray = taken</span><span style="color:#7a5200">⚠ = next to the same class</span></span>
     </div>
+    <div id="nearNote"></div>
+    <div id="nearWarn" class="hidden"></div>
     <div id="seatScroll">
       <div class="seatGroup">Computers</div>
       <div class="seatGrid" id="gridC"></div>
@@ -193,9 +202,10 @@
     seatKey: "",
     autoSeat: false,       // open the seat chart as soon as an un-checked-in entry loads
     timeOptions: [60, 90, 120, 150, 180],  // exam-length buttons, in minutes ("off" = no time step)
-    multipliers: [1, 1.5, 2]               // extended-time buttons
+    multipliers: [1, 1.5, 2],              // extended-time buttons
+    buffer: 10             // minutes added to every timed exam so the student can check their things in
   };
-  var allowed = 0;         // allowed minutes for this student (0 = no limit / not set)
+  var allowed = 0;         // allowed minutes for this student, check-in buffer included (0 = no limit / not set)
   var pcTimer = false;     // computer exam: the exam software keeps time, so no minutes are entered
   // The tracker only stores a due time, so a computer exam is sent as this fixed date in 2000.
   // The room board reads any due date before 2005 as "computer exam timer".
@@ -257,6 +267,8 @@
     var to = setting("timeOptions");
     var cl = setting("closing");
     if (cl) CLOSE = parseClosing(cl);
+    var bu = setting("buffer");
+    if (bu) cfg.buffer = Math.max(0, parseInt(bu, 10) || 0);      // "0" or "off" = no buffer
     var mu = setting("multipliers");
     if (mu) {
       var list = mu.split(/[\s,x×]+/i).map(Number).filter(function (n) { return n > 0; });
@@ -395,13 +407,28 @@
   function dueCapped() { return !!(allowed && times.in && capDue(parseShown(times.in), allowed).capped); }
   function dueText() { var d = dueDate(); return d ? formatDate(d, "h:mm a") : ""; }
 
+  // Minutes from check-in to due: exam length × extended time, plus the check-in buffer (never multiplied)
+  function totalMin(min, mult) { return min > 0 ? Math.round(min * (mult || 1)) + cfg.buffer : 0; }
+  function withoutBuffer(total) { return total > cfg.buffer ? total - cfg.buffer : total; }
+  function timeSum(min, mult) {
+    return min + " min" + (mult !== 1 ? " ×" + mult : "") + (cfg.buffer ? " + " + cfg.buffer + " min check-in" : "") +
+           " = " + totalMin(min, mult) + " min";
+  }
+
+  // The multiplier choices, plus this entry's own if it isn't one of them (e.g. 1.25)
+  function multList() {
+    var list = cfg.multipliers.slice();
+    if (info && list.indexOf(info.mult) < 0) list.push(info.mult);
+    return list.sort(function (a, b) { return a - b; });
+  }
+
   // Row of extended-time chips (×1, ×1.5, ×2). onChange(mult) runs when one is tapped.
-  function multRow(container, onChange) {
+  function multRow(container, current, onChange) {
     var chips = [];
-    cfg.multipliers.forEach(function (x) {
+    multList().forEach(function (x) {
       var b = document.createElement("button");
       b.type = "button";
-      b.className = "mchoice" + (x === 1 ? " on" : "");
+      b.className = "mchoice" + (x === current ? " on" : "");
       b.textContent = "×" + x;
       b.onclick = function () {
         chips.forEach(function (c) { c.classList.toggle("on", c === b); });
@@ -750,8 +777,75 @@
             (extra && extra.from ? "&from=" + encodeURIComponent(extra.from) : "") +
             (extra && extra.due !== undefined ? "&due=" + encodeURIComponent(extra.due) : "") +
             (action === "assign" ? "&pending=1" : "") +
+            (info && info.exam ? "&exam=" + encodeURIComponent(info.exam) : "") +
+            (seat && times.in && !times.out ? "&own=" + encodeURIComponent(seat) : "") +
             "&t=" + Date.now();
     return fetch(cfg.seatApi + q).then(function (r) { return r.json(); });
+  }
+
+  // Send the due time to the tracker, so the room board's countdown matches
+  function sendDue() {
+    if (seat && seatOn() && !times.out) api("settime", seat, seatToken || times.in, { due: dueISO() }).catch(function () {});
+  }
+
+  /* ---------- This entry's exam: length, multiplier, class ---------- */
+  var info = null;         // { min, mult, pc (computer exam), exam: "BIOL 107 | Mansfield | EXAM 4" }, read once when first needed
+  var infoAsked = null, infoError = "";
+
+  function loadInfo() {
+    if (infoAsked) return infoAsked;
+    if (!seatOn() || !ctx.sid) { infoError = "this view doesn't say which entry is open"; return Promise.resolve(null); }
+    var url = cfg.seatApi + "?action=info&key=" + encodeURIComponent(cfg.seatKey) + "&sid=" + encodeURIComponent(ctx.sid) + "&t=" + Date.now();
+    infoAsked = fetch(url).then(function (r) { return r.json(); }).then(function (r) {
+      if (!r.ok || !r.info) throw new Error(r.error || "the seat tracker needs the new version");
+      info = r.info;
+      infoError = info.exam ? "" : "the entry has no course or instructor";
+      return info;
+    }).catch(function (e) {
+      infoAsked = null;                                    // try again next time
+      infoError = String(e && e.message || e);
+      return null;
+    });
+    return infoAsked;
+  }
+
+  /* ---------- Same class side by side ---------- */
+  var near = {}, nearKnown = false;      // open seat -> [{ seat, exam }] of the same class next to it
+
+  function takeSeats(r) {
+    taken = r.taken || {};
+    if (r.near) { near = r.near; nearKnown = true; }
+  }
+
+  // Makes sure "near" is filled in, but never holds up a check-in for more than 6 seconds
+  function checkNear() {
+    return Promise.race([
+      loadInfo().then(function (i) { if (i && i.exam && !nearKnown) return refreshSeats(); }),
+      new Promise(function (done) { setTimeout(done, 6000); })
+    ]);
+  }
+
+  function nearText(id) {
+    if (!near[id] || !near[id].length) return "";
+    var cls = info.exam.split("|").slice(0, 2).map(function (x) { return x.trim(); }).join(" · ");
+    return "⚠ " + id + " is next to " + near[id].map(function (n) { return n.seat + (n.exam ? " (" + n.exam + ")" : ""); }).join(" and ") +
+           ", same class: " + cls + ".";
+  }
+
+  function hideNear() { el("nearWarn").classList.add("hidden"); }
+
+  function askNear(id) {
+    var w = el("nearWarn");
+    w.textContent = nearText(id) + " This student: " + (info.exam.split("|").slice(2).join("|").trim() || "no exam name") + ".";
+    w.appendChild(document.createElement("br"));
+    [["Pick another seat", "done", hideNear], ["Seat at " + id + " anyway", "none", function () { hideNear(); seatNow(id, true); }]].forEach(function (c) {
+      var b = document.createElement("button");
+      b.type = "button"; b.className = c[1]; b.textContent = c[0]; b.onclick = c[2];
+      w.appendChild(b);
+    });
+    w.classList.remove("hidden");
+    el("wrap").scrollTop = Math.max(0, w.offsetTop - 10);
+    resize();
   }
 
   function renderSeatLine() {
@@ -775,9 +869,10 @@
       b.type = "button";
       var t = taken[id];
       var mine = (id === seat && !times.out) || (t && t.mine);
-      b.className = "seat " + id.slice(-1) + (badge ? " dsps" : "") + (mine ? " mine" : (t ? " taken" : ""));
-      b.innerHTML = id + (badge ? '<span class="badge">' + badge + "</span>" : "");
-      b.title = badge ? SEAT_INFO[badge] : "";
+      var close = !t && !mine && nearText(id);
+      b.className = "seat " + id.slice(-1) + (badge ? " dsps" : "") + (mine ? " mine" : (t ? " taken" : "")) + (close ? " near" : "");
+      b.innerHTML = (close ? "⚠" : "") + id + (badge ? '<span class="badge">' + badge + "</span>" : "");
+      b.title = [badge && SEAT_INFO[badge], close].filter(Boolean).join(" · ");
       if (t && !mine) {
         var since = new Date(t.since);
         b.title = "Taken since " + since.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
@@ -794,7 +889,7 @@
 
   function refreshSeats() {
     return api("list", "", seatToken).then(function (r) {
-      if (r.ok) { taken = r.taken || {}; seatMsg(""); }
+      if (r.ok) { takeSeats(r); seatMsg(""); }
       else seatMsg("Seat tracker: " + r.error);
       paintSeats();
     }).catch(function () {
@@ -809,8 +904,14 @@
     hideAllMenus();
     el("seatPanel").classList.remove("hidden");
     renderSeatLine();
+    hideNear();
     paintSeats();
     refreshSeats();
+    // once the exam is known, ask again so seats next to the same class are marked
+    loadInfo().then(function (i) {
+      el("nearNote").textContent = infoError ? "⚠ Can't warn about the same class sitting together: " + infoError + "." : "";
+      if (i && i.exam && !nearKnown && seatPanelOpen()) refreshSeats();
+    });
     clearInterval(seatTimer);
     seatTimer = setInterval(refreshSeats, 20000);   // keep taken seats current while open
   }
@@ -831,42 +932,64 @@
     closeSeatPanel();
     save();
     showCheckinDetails();
+    autoTime();
+  }
+
+  // Fill in the exam length and multiplier from the entry, unless staff already chose something.
+  // A computer exam always gets the computer exam timer, even if the entry lists a length.
+  var timeTouched = false;
+  function autoTime() {
+    var at = times.in;
+    timeTouched = false;
+    if (!cfg.timeOptions.length) return;
+    loadInfo().then(function (i) {
+      if (!i || (!i.pc && !i.min && i.mult === 1)) return;
+      if (times.in !== at || times.out || allowed || pcTimer || timeTouched) return;
+      pcTimer = !!i.pc;
+      allowed = pcTimer ? 0 : totalMin(i.min, i.mult);
+      if (el("pickMenu").classList.contains("show")) showCheckinDetails(pcTimer ? 0 : i.min, i.mult);
+      if (allowed || pcTimer) { save(); sendDue(); }
+    });
   }
 
   // After the seat: allowed time and reminders together, one Done
-  function showCheckinDetails() {
+  function showCheckinDetails(startMin, startMult) {
     var hasTime = cfg.timeOptions.length > 0, hasRem = cfg.reminders.length > 0;
     if (!hasTime && !hasRem) return;
     pickCancelable = true;            // optional: tapping IN or Done closes it
     var m = el("pickMenu");
     m.innerHTML = "";
     function label(t) { var x = document.createElement("span"); x.className = "secLabel"; x.textContent = t; m.appendChild(x); }
-    var timeBtns = [], other, noLimit, pcBtn, mult = 1, base = 0;   // base = exam length picked (0 = no limit)
+    var timeBtns = [], other, noLimit, pcBtn, note, mult = startMult || 1, base = startMin || 0;   // base = exam length picked (0 = no limit)
 
     function paintTime() {
       timeBtns.forEach(function (x) {
         var n = +x.getAttribute("data-min");
-        x.textContent = n + (mult !== 1 ? " ×" + mult : "") + " → " + dueAfter(Math.round(n * mult));
+        x.textContent = n + (mult !== 1 ? " ×" + mult : "") + " → " + dueAfter(totalMin(n, mult));
         x.classList.toggle("on", n === base && !other.value);
       });
       noLimit.classList.toggle("on", !base && !pcTimer);
       pcBtn.classList.toggle("on", pcTimer);
+      note.textContent = base ? (startMin && base === startMin ? "From the entry: " : "") + timeSum(base, mult)
+        : pcTimer && info && info.pc ? "Computer exam, from the entry" + (info.min ? " (listed length: " + info.min + " min)" : "") + "."
+        : startMult && !pcTimer && !(info && info.min) ? "×" + startMult + " from the entry. It has no exam length yet, so pick one." : "";
     }
     // Apply the current choice right away: save the entry and update the tracker/board
     function applyTime() {
-      allowed = base ? Math.round(base * mult) : 0;
+      timeTouched = true;
+      allowed = totalMin(base, mult);
       if (base) pcTimer = false;
       save();
-      if (seat && seatOn() && !times.out) api("settime", seat, seatToken || times.in, { due: dueISO() }).catch(function () {});
+      sendDue();
       paintTime();
     }
 
     if (hasTime) {
-      if (cfg.multipliers.length > 1) {
+      if (multList().length > 1) {
         label("Extended time");
-        multRow(m, function (x) { mult = x; if (base) applyTime(); else paintTime(); });
+        multRow(m, mult, function (x) { timeTouched = true; mult = x; if (base) applyTime(); else paintTime(); });
       }
-      label("Exam length (minutes) · No limit counts up · Computer exam = the exam keeps its own time");
+      label("Exam length (minutes)" + (cfg.buffer ? " · " + cfg.buffer + " min check-in time is added" : "") + " · No limit counts up · Computer exam = the exam keeps its own time");
       cfg.timeOptions.forEach(function (n) {
         var b = document.createElement("button");
         b.type = "button"; b.className = "tchoice";
@@ -876,6 +999,8 @@
       });
       other = document.createElement("input");
       other.type = "number"; other.className = "customMin"; other.min = "1"; other.placeholder = "Other";
+      if (base && cfg.timeOptions.indexOf(base) < 0) other.value = base;
+      other.oninput = function () { timeTouched = true; };
       other.onchange = function () { base = +other.value > 0 ? Math.round(+other.value) : 0; if (base) pcTimer = false; applyTime(); };
       m.appendChild(other);
       noLimit = document.createElement("button");
@@ -886,6 +1011,8 @@
       pcBtn.type = "button"; pcBtn.className = "tchoice"; pcBtn.textContent = "💻 Computer exam";
       pcBtn.onclick = function () { other.value = ""; base = 0; pcTimer = !pcTimer; applyTime(); };
       m.appendChild(pcBtn);
+      note = document.createElement("span"); note.className = "timeNote";
+      m.appendChild(note);
       paintTime();
     }
     if (hasRem) {
@@ -920,42 +1047,49 @@
     pcTimer = !!pc;
     hideAllMenus();
     save();
-    if (seat && seatOn() && !times.out) api("settime", seat, seatToken || times.in, { due: dueISO() }).catch(function () {});
+    sendDue();
     if (!cancelable && cfg.reminders.length) showReminderChoices();
   }
 
   function showTimeChoices(cancelable) {
     var m = el("timeMenu");
-    var mult = 1, btns = [];
+    var mult = 1, btns = [], touched = false;
+    if (info) mult = info.mult;
+    else loadInfo().then(function (i) {            // show the entry's multiplier once it's known
+      if (i && !touched && m.classList.contains("show")) showTimeChoices(cancelable);
+    });
     m.innerHTML = "";
-    if (cfg.multipliers.length > 1) {
+    if (multList().length > 1) {
       m.insertAdjacentHTML("beforeend", '<span class="secLabel">Extended time</span>');
-      multRow(m, function (x) {
-        mult = x;
+      multRow(m, mult, function (x) {
+        mult = x; touched = true;
         btns.forEach(function (b) {
           var n = +b.getAttribute("data-min");
-          b.textContent = n + (mult !== 1 ? " ×" + mult : "") + " → " + dueAfter(Math.round(n * mult));
+          b.textContent = n + (mult !== 1 ? " ×" + mult : "") + " → " + dueAfter(totalMin(n, mult));
         });
       });
     }
-    m.insertAdjacentHTML("beforeend", '<span class="secLabel">Exam length (minutes)</span>');
-    cfg.timeOptions.forEach(function (n) {
+    m.insertAdjacentHTML("beforeend", '<span class="secLabel">Exam length (minutes)' +
+      (cfg.buffer ? " · " + cfg.buffer + " min check-in time is added" : "") + "</span>");
+    var lengths = cfg.timeOptions.slice();
+    if (info && info.min && lengths.indexOf(info.min) < 0) lengths.push(info.min);     // the entry's own length
+    lengths.sort(function (a, b) { return a - b; }).forEach(function (n) {
       var b = document.createElement("button");
       b.type = "button";
       b.className = "tchoice";
       b.setAttribute("data-min", n);
-      b.textContent = n + " → " + dueAfter(n);
-      b.onclick = function () { setAllowed(Math.round(n * mult), cancelable); };
+      b.textContent = n + (mult !== 1 ? " ×" + mult : "") + " → " + dueAfter(totalMin(n, mult));
+      b.onclick = function () { setAllowed(totalMin(n, mult), cancelable); };
       btns.push(b);
       m.appendChild(b);
     });
     var inp = document.createElement("input");
     inp.type = "number"; inp.className = "customMin"; inp.min = "1"; inp.placeholder = "Other";
-    if (allowed && cfg.timeOptions.indexOf(allowed) < 0) inp.value = allowed;   // current total (set ×1 to keep it)
+    inp.oninput = function () { touched = true; };
     m.appendChild(inp);
     var set = document.createElement("button");
     set.type = "button"; set.className = "done"; set.textContent = "Set";
-    set.onclick = function () { var n = +inp.value; if (n > 0) setAllowed(Math.round(n * mult), cancelable); };
+    set.onclick = function () { var n = +inp.value; if (n > 0) setAllowed(totalMin(n, mult), cancelable); };
     m.appendChild(set);
     var none = document.createElement("button");
     none.type = "button"; none.className = "none"; none.textContent = "No limit";
@@ -974,16 +1108,38 @@
     showMenu("timeMenu");
   }
 
+  var picking = false;             // a seat is being checked or assigned: ignore more taps
+
+  // Warn first when the seat is next to someone from the same class
   function pickSeat(id) {
-    if (needStaff()) return;
+    if (needStaff() || picking) return;
+    picking = true;
+    hideNear();
+    seatMsg("Checking " + id + "…");
+    checkNear().then(function () {
+      picking = false;
+      seatMsg("");
+      if (!seatPanelOpen()) return;
+      if (nearText(id)) askNear(id); else seatNow(id, false);
+    });
+  }
+
+  // warned = staff already saw the same-class warning for this seat
+  function seatNow(id, warned) {
+    if (picking) return;
+    picking = true;
+    // another desk may have just seated the same class next door
+    function lateWarning() { if (!warned && nearText(id)) seatMsg(nearText(id)); }
     if (seatMode === "checkin") {
       var inStamp = stamp();
       seatMsg("Checking in…");
       api("assign", id, inStamp).then(function (r) {
-        if (r.ok) { taken = r.taken || {}; seatMsg(""); finishCheckIn(inStamp, id); }
+        picking = false;
+        if (r.ok) { takeSeats(r); seatMsg(""); finishCheckIn(inStamp, id); lateWarning(); }
         else if (r.error === "taken") { taken = r.taken || {}; seatMsg(id + " was just taken. Pick another seat."); paintSeats(); }
         else seatMsg("Seat tracker: " + r.error);
       }).catch(function () {
+        picking = false;
         finishCheckIn(inStamp, id);
         seatMsg("Checked in, but the seat tracker couldn't be reached, so other desks won't see " + id + " as taken.");
       });
@@ -991,10 +1147,12 @@
       var token = seatToken || times.in;
       seatMsg("Moving…");
       api("assign", id, token, { from: seat }).then(function (r) {
-        if (r.ok) { taken = r.taken || {}; seat = id; seatToken = token; seatMsg(""); closeSeatPanel(); save(); }
+        picking = false;
+        if (r.ok) { takeSeats(r); seat = id; seatToken = token; seatMsg(""); closeSeatPanel(); save(); lateWarning(); }
         else if (r.error === "taken") { taken = r.taken || {}; seatMsg(id + " was just taken. Pick another seat."); paintSeats(); }
         else seatMsg("Seat tracker: " + r.error);
       }).catch(function () {
+        picking = false;
         seat = id; seatToken = token;
         seatMsg("Moved here, but the seat tracker couldn't be reached.");
         closeSeatPanel(); save();
@@ -1046,7 +1204,7 @@
 
 
   /* ---------- Quick edit: fix several things at once ---------- */
-  var qPicked = [];
+  var qPicked = [], qMinShown = "", qInShown = "", qSeatOk = "";    // qSeatOk = seat already checked for the same class
   function toLocalInput(text) {
     if (!text) return "";
     var d = parseShown(text);
@@ -1061,15 +1219,16 @@
     fillBy("qInBy", times.in ? initialsOf(times.in) : staff);
     fillBy("qOutBy", times.out ? initialsOf(times.out) : staff);
     el("qSeat").value = seat;
-    el("qMin").value = allowed || "";
+    el("qMin").value = allowed ? withoutBuffer(allowed) : "";       // the buffer is added back on Save
+    qMinShown = el("qMin").value; qInShown = el("qIn").value; qSeatOk = "";
     el("qPc").checked = pcTimer;
-    var qm = el("qMult"); qm.innerHTML = "";
-    cfg.multipliers.forEach(function (x) {
-      var o = document.createElement("option"); o.value = x; o.textContent = "×" + x; qm.appendChild(o);
+    fillQMult(1);
+    if (!times.in) loadInfo().then(function (i) {                   // new check-in: fill in from the entry
+      if (!i || times.in || el("quick").classList.contains("hidden") || el("qMin").value || el("qPc").checked) return;
+      if (i.pc) el("qPc").checked = true;                          // computer exams never get a listed length
+      else if (i.min) el("qMin").value = i.min;
+      fillQMult(i.mult);
     });
-    qm.value = "1";
-    qm.style.display = cfg.multipliers.length > 1 ? "" : "none";
-    showQTotal();
     qPicked = reminders.slice();
     var box = el("qRem"); box.innerHTML = "";
     var opts = cfg.reminders.slice();
@@ -1090,6 +1249,16 @@
     el("quick").classList.remove("hidden");
     resize();
   }
+  function fillQMult(current) {
+    var qm = el("qMult"), list = multList(); qm.innerHTML = "";
+    list.forEach(function (x) {
+      var o = document.createElement("option"); o.value = x; o.textContent = "×" + x; qm.appendChild(o);
+    });
+    qm.value = String(current);
+    qm.style.display = list.length > 1 ? "" : "none";
+    showQTotal();
+  }
+
   // Staff picker next to each time (hidden when the staff setting isn't used)
   function fillBy(id, current) {
     var sel = el(id);
@@ -1110,8 +1279,9 @@
 
   function showQTotal() {
     var n = +el("qMin").value || 0, x = +el("qMult").value || 1;
-    el("qTotal").textContent = (n && x !== 1) ? "= " + Math.round(n * x) + " min" : "";
+    el("qTotal").textContent = n && (x !== 1 || cfg.buffer) ? (cfg.buffer ? "+ " + cfg.buffer + " check-in " : "") + "= " + totalMin(n, x) + " min" : "";
   }
+  el("qPc").onchange = function () { if (el("qPc").checked) { el("qMin").value = ""; showQTotal(); } };
   el("qMin").oninput = showQTotal;
   el("qMult").onchange = showQTotal;
 
@@ -1131,7 +1301,8 @@
     if (needStaff()) return;
     var inV = el("qIn").value, outV = el("qOut").value;
     var newSeat = el("qSeat").value.trim().toUpperCase();
-    var newMin = Math.max(0, Math.round((+el("qMin").value || 0) * (+el("qMult").value || 1)));
+    var qx = +el("qMult").value || 1;
+    var newMin = (el("qMin").value === qMinShown && inV === qInShown && qx === 1) ? allowed : totalMin(+el("qMin").value || 0, qx);
     if (!inV && outV) return qMsg("Add a check-in time too.");
     if (inV && outV && new Date(outV) < new Date(inV)) return qMsg("Check out is earlier than check in.");
     if (newSeat && seatList().indexOf(newSeat) < 0) return qMsg(newSeat + " isn't a seat. Use 1C–59C or 1T–12T.");
@@ -1154,6 +1325,18 @@
     var willHold = !!(newSeat && newIn && !newOut);
     var oldToken = seatToken || times.in;
     var calls = [];
+
+    // New seat: check for the same class next to it, once per seat
+    if (seatOn() && willHold && (!wasHeld || newSeat !== seat) && qSeatOk !== newSeat) {
+      qMsg("Checking " + newSeat + "…");
+      checkNear().then(function () {
+        if (el("quick").classList.contains("hidden")) return;
+        qSeatOk = newSeat;
+        if (nearText(newSeat)) qMsg(nearText(newSeat) + " Tap Save again to use it anyway, or change the seat.");
+        else el("qSave").onclick();
+      });
+      return;
+    }
 
     function commit() {
       if (wasHeld && !willHold) { /* released below */ }
@@ -1181,7 +1364,7 @@
       Promise.all(calls).then(function () {
         return api("assign", newSeat, newIn, { due: newDue, from: moveFrom });
       }).then(function (r) {
-        if (r.ok) { taken = r.taken || {}; qMsg(""); commit(); }
+        if (r.ok) { takeSeats(r); qMsg(""); commit(); }
         else if (r.error === "taken") qMsg(newSeat + " is taken by another student.");
         else qMsg("Seat tracker: " + r.error);
       }).catch(function () { qMsg(""); commit(); });
@@ -1213,6 +1396,7 @@
       allowed = 0; pcTimer = false;
       save();
       showCheckinDetails();
+      autoTime();
     } else if (el("inMenu").classList.contains("show") || el("inEdit").classList.contains("show")) {
       hideAllMenus(); render();
     } else {
