@@ -98,6 +98,7 @@
   #nearWarn button { padding: 7px 12px; font-size: 13px; margin: 8px 8px 0 0; }
   #nearNote { font-size: 12px; color: #7a5200; margin-bottom: 6px; }
   #nearNote:empty { display: none; }
+  #nearNote select { display: block; width: 100%; max-width: 480px; font-size: 14px; padding: 7px; margin-top: 4px; border: 2px solid #c77700; border-radius: 6px; background: #fff; }
   .timeNote { width: 100%; font-size: 13px; color: #1b5e20; font-weight: bold; }
   .timeNote:empty { display: none; }
 </style>
@@ -792,11 +793,35 @@
   var info = null;         // { min, mult, pc (computer exam), exam: "BIOL 107 | Mansfield | EXAM 4" }, read once when first needed
   var infoAsked = null, infoError = "";
 
+  function hasExam() { return !!(info && info.exam); }
+
+  // Which entry is open. Some views leave the ID out, so ask the form for its "Student Submission ID"
+  // field (question 130; the widget setting "idField" changes it). Views that can't answer never reply.
+  var foundSid = "", sidAsked = null;
+  function sidIn(text) { var m = String(text || "").match(/(?:^|\D)([4-9]\d{18})(?!\d)/); return m ? m[1] : ""; }
+  function findSid() {
+    if (ctx.sid || foundSid) return Promise.resolve(ctx.sid || foundSid);
+    if (sidAsked) return sidAsked;
+    sidAsked = new Promise(function (done) {
+      setTimeout(function () { done(""); }, 1500);
+      try {
+        JFCustomWidget.getFieldsValueById([setting("idField") || "130"], function (r) {
+          foundSid = sidIn(JSON.stringify(r));
+          done(foundSid);
+        });
+      } catch (e) { done(""); }
+    });
+    return sidAsked;
+  }
+
   function loadInfo() {
     if (infoAsked) return infoAsked;
-    if (!seatOn() || !ctx.sid) { infoError = "this view doesn't say which entry is open"; return Promise.resolve(null); }
-    var url = cfg.seatApi + "?action=info&key=" + encodeURIComponent(cfg.seatKey) + "&sid=" + encodeURIComponent(ctx.sid) + "&t=" + Date.now();
-    infoAsked = fetch(url).then(function (r) { return r.json(); }).then(function (r) {
+    if (info) return Promise.resolve(info);                // picked from the list, or remembered by the tracker
+    if (!seatOn()) return Promise.resolve(null);
+    infoAsked = findSid().then(function (sid) {
+      if (!sid) throw new Error("this view doesn't say which entry is open");
+      return fetch(cfg.seatApi + "?action=info&key=" + encodeURIComponent(cfg.seatKey) + "&sid=" + encodeURIComponent(sid) + "&t=" + Date.now());
+    }).then(function (r) { return r.json(); }).then(function (r) {
       if (!r.ok || !r.info) throw new Error(r.error || "the seat tracker needs the new version");
       info = r.info;
       infoError = info.exam ? "" : "the entry has no course or instructor";
@@ -804,10 +829,78 @@
     }).catch(function (e) {
       infoAsked = null;                                    // try again next time
       infoError = String(e && e.message || e);
-      return null;
+      return info;
     });
     return infoAsked;
   }
+
+  /* ---------- Exam picker: for views that don't say which entry is open ---------- */
+  var exams = [], examState = "";          // "", "loading", "ready", "none"
+
+  function loadExams() {
+    if (examState === "loading" || examState === "ready") return;
+    examState = "loading";
+    renderPicker();
+    fetch(cfg.seatApi + "?action=exams&key=" + encodeURIComponent(cfg.seatKey) + "&t=" + Date.now()).then(function (r) { return r.json(); }).then(function (r) {
+      if (!r.ok || !r.exams) throw new Error(r.error || "the seat tracker needs the new version");
+      exams = r.exams;
+      if (!exams.length) throw new Error("no exams are scheduled today");
+      examState = "ready";
+      renderPicker();
+      if (askedSeat) askExam(askedSeat);          // replace "still loading"
+    }).catch(function (e) {
+      examState = "none";
+      if (askedSeat) hideNear();
+      infoError = infoError + "; exam list: " + String(e && e.message || e);
+      renderPicker();
+    });
+  }
+
+  function renderPicker() {
+    var box = el("nearNote");
+    box.textContent = "";
+    if (hasExam() && !info.picked) return resize();
+    if (examState === "loading") { box.textContent = "Loading today's exams…"; return resize(); }
+    if (examState !== "ready") {
+      if (infoError) box.textContent = "⚠ Can't warn about the same class sitting together: " + infoError + ".";
+      return resize();
+    }
+    box.textContent = "Which exam is this student taking? (so you're warned about the same class nearby)";
+    var sel = document.createElement("select");
+    sel.id = "examPick";
+    sel.appendChild(new Option("Choose the exam…", ""));
+    exams.forEach(function (x, i) {
+      sel.appendChild(new Option(x.exam.split("|").map(function (t) { return t.trim(); }).filter(Boolean).join(" · ") + (x.pc ? " (computer)" : ""), i));
+      if (info && info.picked === x) sel.value = String(i);
+    });
+    sel.onchange = function () {
+      var x = exams[+sel.value];
+      hideNear();
+      near = {}; nearKnown = false;
+      info = sel.value === "" ? null : { min: x.min, mult: 1, pc: x.pc, exam: x.exam, picked: x };
+      paintSeats();
+      if (info) refreshSeats();
+    };
+    box.appendChild(sel);
+    resize();
+  }
+
+  // Tapped a seat before choosing the exam
+  function askExam(id) {
+    askedSeat = id;
+    var w = el("nearWarn");
+    w.textContent = examState === "loading" ? "Today's exams are still loading. Wait a moment, then tap " + id + " again."
+      : "Choose this student's exam in the box above, then tap " + id + " again.";
+    w.appendChild(document.createElement("br"));
+    var b = document.createElement("button");
+    b.type = "button"; b.className = "none"; b.textContent = "Seat at " + id + " without checking";
+    b.onclick = function () { hideNear(); seatNow(id, true); };
+    w.appendChild(b);
+    w.classList.remove("hidden");
+    el("wrap").scrollTop = Math.max(0, el("nearNote").offsetTop - 10);
+    resize();
+  }
+  function needsExam() { return !hasExam() && (examState === "ready" || examState === "loading"); }
 
   /* ---------- Same class side by side ---------- */
   var near = {}, nearKnown = false;      // open seat -> [{ seat, exam }] of the same class next to it
@@ -815,6 +908,8 @@
   function takeSeats(r) {
     taken = r.taken || {};
     if (r.near) { near = r.near; nearKnown = true; }
+    // already seated: the tracker remembers this student's exam
+    if (r.exam && !hasExam()) { info = Object.assign({ min: 0, mult: 1, pc: false }, info, { exam: r.exam }); renderPicker(); }
   }
 
   // Makes sure "near" is filled in, but never holds up a check-in for more than 6 seconds
@@ -832,7 +927,8 @@
            ", same class: " + cls + ".";
   }
 
-  function hideNear() { el("nearWarn").classList.add("hidden"); }
+  var askedSeat = "";          // seat waiting for the exam to be chosen
+  function hideNear() { askedSeat = ""; el("nearWarn").classList.add("hidden"); }
 
   function askNear(id) {
     var w = el("nearWarn");
@@ -909,7 +1005,7 @@
     refreshSeats();
     // once the exam is known, ask again so seats next to the same class are marked
     loadInfo().then(function (i) {
-      el("nearNote").textContent = infoError ? "⚠ Can't warn about the same class sitting together: " + infoError + "." : "";
+      if (hasExam()) renderPicker(); else loadExams();
       if (i && i.exam && !nearKnown && seatPanelOpen()) refreshSeats();
     });
     clearInterval(seatTimer);
@@ -970,8 +1066,9 @@
       });
       noLimit.classList.toggle("on", !base && !pcTimer);
       pcBtn.classList.toggle("on", pcTimer);
-      note.textContent = base ? (startMin && base === startMin ? "From the entry: " : "") + timeSum(base, mult)
-        : pcTimer && info && info.pc ? "Computer exam, from the entry" + (info.min ? " (listed length: " + info.min + " min)" : "") + "."
+      note.textContent = base ? (startMin && base === startMin ? (info && info.picked ? "From the exam list: " : "From the entry: ") : "") + timeSum(base, mult) +
+          (info && info.picked && mult === 1 ? ". Tap extended time if the student has it." : "")
+        : pcTimer && info && info.pc ? "Computer exam, from the " + (info.picked ? "exam list" : "entry") + (info.min ? " (listed length: " + info.min + " min)" : "") + "."
         : startMult && !pcTimer && !(info && info.min) ? "×" + startMult + " from the entry. It has no exam length yet, so pick one." : "";
     }
     // Apply the current choice right away: save the entry and update the tracker/board
@@ -1120,7 +1217,9 @@
       picking = false;
       seatMsg("");
       if (!seatPanelOpen()) return;
-      if (nearText(id)) askNear(id); else seatNow(id, false);
+      if (needsExam()) askExam(id);
+      else if (nearText(id)) askNear(id);
+      else seatNow(id, false);
     });
   }
 
@@ -1333,6 +1432,7 @@
         if (el("quick").classList.contains("hidden")) return;
         qSeatOk = newSeat;
         if (nearText(newSeat)) qMsg(nearText(newSeat) + " Tap Save again to use it anyway, or change the seat.");
+        else if (!hasExam()) qMsg("Can't check for the same class near " + newSeat + " here. Use the seat chart to be warned, or tap Save again to continue.");
         else el("qSave").onclick();
       });
       return;
@@ -1572,6 +1672,10 @@
     if (!ctx.sid) {
       var m = String(document.referrer || "").match(/\/edit\/(\d{10,})/) || String(location.href).match(/[?&#](?:sid|submissionID)=(\d{10,})/i);
       if (m) ctx.sid = m[1];
+    }
+    if (!ctx.sid) {          // last resort: an entry ID anywhere in what Jotform sent. Used to look up the exam only.
+      var sent = Object.assign({}, data); delete sent.value; delete sent.settings;
+      try { foundSid = sidIn(JSON.stringify(sent)) || sidIn(document.referrer) || sidIn(location.href.split("#")[0]); } catch (e) {}
     }
     ctx.qid = String(data.qid || "").replace(/\D/g, "");
     ctx.formID = String(data.formID || data.formId || "").replace(/\D/g, "");
