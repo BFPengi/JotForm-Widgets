@@ -37,7 +37,6 @@
   .tchoice.on { background: #00838f; color: #fff; }
   .mchoice { background: #fff; color: #6a1b9a; border: 2px solid #6a1b9a; min-width: 48px; }
   .mchoice.on { background: #6a1b9a; color: #fff; }
-  .secLabel { font-size: 12px; font-weight: bold; color: #444; width: 100%; margin-top: 4px; }
   #qeLink { background: none; color: #1565c0; text-decoration: underline; padding: 0; font-weight: normal; font-size: 12px; margin: 2px 0 0 2px; }
   #quick { border: 1px solid #ddd; border-radius: 8px; padding: 10px; margin-top: 6px; background: #fafafa; font-size: 13px; }
   #quick .qrow { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
@@ -93,6 +92,9 @@
   .seat.taken { background: #e0e0e0; color: #9e9e9e; border-color: #e0e0e0; cursor: not-allowed; text-decoration: line-through; }
   .seat.mine { background: #1565c0; color: #fff; border-color: #1565c0; }
   .legend span { margin-right: 10px; }
+  .optRow { display: flex; align-items: flex-start; gap: 8px; width: 100%; margin-bottom: 4px; }
+  .optLabel { flex: 0 0 70px; padding-top: 10px; font-size: 12px; font-weight: bold; color: #444; }
+  .optBox { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; min-width: 0; }
   .timeNote { width: 100%; font-size: 13px; color: #1b5e20; font-weight: bold; }
   .timeNote:empty { display: none; }
 </style>
@@ -194,7 +196,7 @@
     seatApi: "",           // Google Apps Script web app URL; empty = seat feature off
     seatKey: "",
     autoSeat: false,       // open the seat chart as soon as an un-checked-in entry loads
-    timeOptions: [60, 90, 120, 150, 180],  // exam-length buttons, in minutes ("off" = no time step)
+    timeOptions: [90, 120, 180],  // exam-length buttons, in minutes ("off" = no time step)
     multipliers: [1, 1.5, 2],              // extended-time buttons
     buffer: 10             // minutes added to every timed exam so the student can check their things in
   };
@@ -203,6 +205,9 @@
   // The tracker only stores a due time, so a computer exam is sent as this fixed date in 2000.
   // The room board reads any due date before 2005 as "computer exam timer".
   var PC_DUE = "2000-01-01T12:00:00.000Z";
+
+  // Changes to the names in the widget's "staff" setting (capital letters don't matter)
+  var STAFF_REMOVE = ["PY"], STAFF_ADD = ["admin"];
 
   /* ---------- TPC seats ---------- */
   var SEATS_C = 59, SEATS_T = 12;
@@ -239,6 +244,10 @@
     return "";
   }
 
+  function hasName(list, name) {
+    return list.some(function (x) { return x.toLowerCase() === name.toLowerCase(); });
+  }
+
   function loadSettings() {
     cfg.inLabel  = setting("inLabel")  || cfg.inLabel;
     cfg.outLabel = setting("outLabel") || cfg.outLabel;
@@ -273,7 +282,8 @@
     cfg.staff = setting("staff")
       .split(/[\n,]/)
       .map(function (s) { return s.trim(); })
-      .filter(Boolean);
+      .filter(function (s) { return s && !hasName(STAFF_REMOVE, s); });
+    if (cfg.staff.length) STAFF_ADD.forEach(function (n) { if (!hasName(cfg.staff, n)) cfg.staff.push(n); });
     try { staff = localStorage.getItem("tpcStaff") || ""; } catch (e) { staff = ""; }
     if (cfg.staff.indexOf(staff) < 0) staff = "";
     el("addRemBtn").style.display = cfg.reminders.length ? "" : "none";
@@ -769,6 +779,7 @@
             (extra && extra.newToken ? "&newToken=" + encodeURIComponent(extra.newToken) : "") +
             (extra && extra.from ? "&from=" + encodeURIComponent(extra.from) : "") +
             (extra && extra.due !== undefined ? "&due=" + encodeURIComponent(extra.due) : "") +
+            (extra && extra.nolimit ? "&nolimit=1" : "") +
             (action === "assign" ? "&pending=1" : "") +
             (info && info.exam ? "&exam=" + encodeURIComponent(info.exam) : "") +
             "&t=" + Date.now();
@@ -779,8 +790,8 @@
   }
 
   // Send the due time to the tracker, so the room board's countdown matches
-  function sendDue() {
-    if (seat && seatOn() && !times.out) api("settime", seat, seatToken || times.in, { due: dueISO() }).catch(function () {});
+  function sendDue(noLimit) {
+    if (seat && seatOn() && !times.out) api("settime", seat, seatToken || times.in, { due: dueISO(), nolimit: noLimit }).catch(function () {});
   }
 
   /* ---------- This entry's exam: length, multiplier, class ---------- */
@@ -935,72 +946,23 @@
     });
   }
 
-  // After the seat: allowed time and reminders together, one Done
+  // One line of choices: a short label, then the buttons
+  function optRow(m, label) {
+    var row = document.createElement("span"), name = document.createElement("span"), box = document.createElement("span");
+    row.className = "optRow"; name.className = "optLabel"; name.textContent = label; box.className = "optBox";
+    row.appendChild(name); row.appendChild(box); m.appendChild(row);
+    return box;
+  }
+
+  // After the seat: reminders, then time and multiplier, then Done
   function showCheckinDetails(startMin, startMult) {
     var hasTime = cfg.timeOptions.length > 0, hasRem = cfg.reminders.length > 0;
     if (!hasTime && !hasRem) return;
     pickCancelable = true;            // optional: tapping IN or Done closes it
     var m = el("pickMenu");
     m.innerHTML = "";
-    function label(t) { var x = document.createElement("span"); x.className = "secLabel"; x.textContent = t; m.appendChild(x); }
-    var timeBtns = [], other, noLimit, pcBtn, note, mult = startMult || 1, base = startMin || 0;   // base = exam length picked (0 = no limit)
-
-    function paintTime() {
-      timeBtns.forEach(function (x) {
-        var n = +x.getAttribute("data-min");
-        x.textContent = n + (mult !== 1 ? " ×" + mult : "") + " → " + dueAfter(totalMin(n, mult));
-        x.classList.toggle("on", n === base && !other.value);
-      });
-      noLimit.classList.toggle("on", !base && !pcTimer);
-      pcBtn.classList.toggle("on", pcTimer);
-      note.textContent = base ? (startMin && base === startMin ? "From the entry: " : "") + timeSum(base, mult)
-        : pcTimer && info && info.pc ? "Computer exam, from the entry" + (info.min ? " (listed length: " + info.min + " min)" : "") + "."
-        : startMult && !pcTimer && !(info && info.min) ? "×" + startMult + " from the entry. It has no exam length yet, so pick one."
-        : !info && !pcTimer && !timeTouched && seat ? "Leave this blank to use the time and multiplier in the entry. The room board adds them about a minute after you close this box." : "";
-    }
-    // Apply the current choice right away: save the entry and update the tracker/board
-    function applyTime() {
-      timeTouched = true;
-      allowed = totalMin(base, mult);
-      if (base) pcTimer = false;
-      save();
-      sendDue();
-      paintTime();
-    }
-
-    if (hasTime) {
-      if (multList().length > 1) {
-        label("Extended time");
-        multRow(m, mult, function (x) { timeTouched = true; mult = x; if (base) applyTime(); else paintTime(); });
-      }
-      label("Exam length (minutes)" + (cfg.buffer ? " · " + cfg.buffer + " min check-in time is added" : "") + " · No limit counts up · Computer exam = the exam keeps its own time");
-      cfg.timeOptions.forEach(function (n) {
-        var b = document.createElement("button");
-        b.type = "button"; b.className = "tchoice";
-        b.setAttribute("data-min", n);
-        b.onclick = function () { other.value = ""; base = (base === n) ? 0 : n; pcTimer = false; applyTime(); };
-        timeBtns.push(b); m.appendChild(b);
-      });
-      other = document.createElement("input");
-      other.type = "number"; other.className = "customMin"; other.min = "1"; other.placeholder = "Other";
-      if (base && cfg.timeOptions.indexOf(base) < 0) other.value = base;
-      other.oninput = function () { timeTouched = true; };
-      other.onchange = function () { base = +other.value > 0 ? Math.round(+other.value) : 0; if (base) pcTimer = false; applyTime(); };
-      m.appendChild(other);
-      noLimit = document.createElement("button");
-      noLimit.type = "button"; noLimit.className = "tchoice"; noLimit.textContent = "No limit";
-      noLimit.onclick = function () { other.value = ""; base = 0; pcTimer = false; applyTime(); };
-      m.appendChild(noLimit);
-      pcBtn = document.createElement("button");
-      pcBtn.type = "button"; pcBtn.className = "tchoice"; pcBtn.textContent = "💻 Computer exam";
-      pcBtn.onclick = function () { other.value = ""; base = 0; pcTimer = !pcTimer; applyTime(); };
-      m.appendChild(pcBtn);
-      note = document.createElement("span"); note.className = "timeNote";
-      m.appendChild(note);
-      paintTime();
-    }
     if (hasRem) {
-      label("Check-out reminders (tap all that apply)");
+      var box = optRow(m, "Reminders");
       cfg.reminders.forEach(function (opt) {
         var b = document.createElement("button");
         b.type = "button"; b.className = "choice" + (reminders.indexOf(opt) > -1 ? " on" : ""); b.textContent = opt;
@@ -1012,86 +974,88 @@
           b.classList.toggle("on", i < 0);
           save();
         };
-        m.appendChild(b);
+        box.appendChild(b);
       });
     }
-    var br = document.createElement("span"); br.className = "secLabel"; m.appendChild(br);
-    var done = document.createElement("button");
-    done.type = "button"; done.className = "done"; done.textContent = "Done";
-    done.onclick = function () { hideAllMenus(); render(); };
-    m.appendChild(done);
+    if (hasTime) timeRows(m, startMin || 0, startMult || 1);
+    addDone(m);
     showMenu("pickMenu");
   }
 
+  function addDone(m) {
+    var row = document.createElement("span"), done = document.createElement("button");
+    row.className = "optRow";
+    done.type = "button"; done.className = "done"; done.textContent = "Done";
+    done.onclick = function () { hideAllMenus(); render(); };
+    row.appendChild(done); m.appendChild(row);
+  }
+
+  // The Time and Multiplier lines. Each tap is saved right away and sent to the tracker/board.
+  // base = exam length without the multiplier or buffer (0 = none)
+  function timeRows(m, base, mult) {
+    var timeBtns = [], unlimited = false, box = optRow(m, "Time"), other, noLimit, pcBtn, note;
+
+    function button(text, onTap) {
+      var b = document.createElement("button");
+      b.type = "button"; b.className = "tchoice"; b.textContent = text; b.onclick = onTap;
+      box.appendChild(b);
+      return b;
+    }
+    function paint() {
+      timeBtns.forEach(function (x) { x.b.classList.toggle("on", x.n === base && !other.value); });
+      noLimit.classList.toggle("on", unlimited);
+      pcBtn.classList.toggle("on", pcTimer);
+      note.textContent = base ? "Due " + dueAfter(totalMin(base, mult)) + " · " + timeSum(base, mult)
+        : pcTimer || unlimited ? ""
+        : mult !== 1 ? "Pick a time to use ×" + mult + "."
+        : !info && !timeTouched && seat ? "Leave blank to use the entry's time (added in about a minute)." : "";
+    }
+    // min = exam length; kind = "pc" (computer exam), "none" (No limit tapped) or empty
+    function choose(min, kind) {
+      timeTouched = true;
+      base = min;
+      pcTimer = kind === "pc";
+      unlimited = kind === "none";
+      allowed = totalMin(base, mult);
+      save();
+      sendDue(unlimited);
+      paint();
+    }
+
+    cfg.timeOptions.forEach(function (n) {
+      timeBtns.push({ n: n, b: button(n + " min", function () { other.value = ""; choose(base === n ? 0 : n); }) });
+    });
+    other = document.createElement("input");
+    other.type = "number"; other.className = "customMin"; other.min = "1"; other.placeholder = "Other"; other.title = "Other length, in minutes";
+    if (base && cfg.timeOptions.indexOf(base) < 0) other.value = base;
+    other.oninput = function () { timeTouched = true; };
+    other.onchange = function () { choose(+other.value > 0 ? Math.round(+other.value) : 0); };
+    box.appendChild(other);
+    noLimit = button("No limit", function () { other.value = ""; choose(0, "none"); });
+    pcBtn = button("Computer", function () { other.value = ""; choose(0, pcTimer ? "" : "pc"); });
+
+    if (multList().length > 1) {
+      multRow(optRow(m, "Multiplier"), mult, function (x) {
+        timeTouched = true; mult = x;
+        if (base) choose(base); else paint();
+      });
+    }
+    note = document.createElement("span"); note.className = "timeNote";
+    m.appendChild(note);
+    paint();
+  }
   /* ---------- Allowed time (after the seat) ---------- */
   function dueISO() { if (pcTimer) return PC_DUE; var d = dueDate(); return d ? d.toISOString() : ""; }
 
-  function setAllowed(min, cancelable, pc) {
-    allowed = pc ? 0 : min;
-    pcTimer = !!pc;
-    hideAllMenus();
-    save();
-    sendDue();
-    if (!cancelable && cfg.reminders.length) showReminderChoices();
-  }
-
-  function showTimeChoices(cancelable) {
-    var m = el("timeMenu");
-    var mult = 1, btns = [], touched = false;
-    if (info) mult = info.mult;
-    else loadInfo().then(function (i) {            // show the entry's multiplier once it's known
-      if (i && !touched && m.classList.contains("show")) showTimeChoices(cancelable);
-    });
+  // IN menu > Time: the same two lines, for a student who is already checked in
+  function showTimeMenu() {
+    var m = el("timeMenu"), base = allowed ? withoutBuffer(allowed) : 0, mult = 1;
+    if (info && info.min && allowed === totalMin(info.min, info.mult)) { base = info.min; mult = info.mult; }
     m.innerHTML = "";
-    if (multList().length > 1) {
-      m.insertAdjacentHTML("beforeend", '<span class="secLabel">Extended time</span>');
-      multRow(m, mult, function (x) {
-        mult = x; touched = true;
-        btns.forEach(function (b) {
-          var n = +b.getAttribute("data-min");
-          b.textContent = n + (mult !== 1 ? " ×" + mult : "") + " → " + dueAfter(totalMin(n, mult));
-        });
-      });
-    }
-    m.insertAdjacentHTML("beforeend", '<span class="secLabel">Exam length (minutes)' +
-      (cfg.buffer ? " · " + cfg.buffer + " min check-in time is added" : "") + "</span>");
-    var lengths = cfg.timeOptions.slice();
-    if (info && info.min && lengths.indexOf(info.min) < 0) lengths.push(info.min);     // the entry's own length
-    lengths.sort(function (a, b) { return a - b; }).forEach(function (n) {
-      var b = document.createElement("button");
-      b.type = "button";
-      b.className = "tchoice";
-      b.setAttribute("data-min", n);
-      b.textContent = n + (mult !== 1 ? " ×" + mult : "") + " → " + dueAfter(totalMin(n, mult));
-      b.onclick = function () { setAllowed(totalMin(n, mult), cancelable); };
-      btns.push(b);
-      m.appendChild(b);
-    });
-    var inp = document.createElement("input");
-    inp.type = "number"; inp.className = "customMin"; inp.min = "1"; inp.placeholder = "Other";
-    inp.oninput = function () { touched = true; };
-    m.appendChild(inp);
-    var set = document.createElement("button");
-    set.type = "button"; set.className = "done"; set.textContent = "Set";
-    set.onclick = function () { var n = +inp.value; if (n > 0) setAllowed(totalMin(n, mult), cancelable); };
-    m.appendChild(set);
-    var none = document.createElement("button");
-    none.type = "button"; none.className = "none"; none.textContent = "No limit";
-    none.onclick = function () { setAllowed(0, cancelable); };
-    m.appendChild(none);
-    var pcb = document.createElement("button");
-    pcb.type = "button"; pcb.className = "none"; pcb.textContent = "💻 Computer exam";
-    pcb.onclick = function () { setAllowed(0, cancelable, true); };
-    m.appendChild(pcb);
-    if (cancelable) {
-      var c = document.createElement("button");
-      c.type = "button"; c.className = "none"; c.textContent = "Cancel";
-      c.onclick = function () { hideAllMenus(); render(); };
-      m.appendChild(c);
-    }
+    timeRows(m, base, mult);
+    addDone(m);
     showMenu("timeMenu");
   }
-
   var picking = false;             // a seat is being assigned: ignore more taps
 
   function pickSeat(id) {
@@ -1164,7 +1128,7 @@
     finishCheckIn(stamp(), "");
   };
   el("seatChange").onclick = function () { openSeatPanel("change"); };
-  el("timeChange").onclick = function () { showTimeChoices(true); };
+  el("timeChange").onclick = showTimeMenu;
   el("seatClose").onclick = closeSeatPanel;
   el("seatRelease").onclick = function () { releaseSeat(false); seatMsg("Seat released."); };
   el("dspsOnly").onchange = paintSeats;
