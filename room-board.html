@@ -218,9 +218,22 @@
   var lastOk = 0;
 
   /* ---------------- Data ---------------- */
+  var polling = 0;                 // requests still waiting for an answer
+  var POLL_TIMEOUT = 30000;        // give up on a stuck request so updates can resume
+
   function poll() {
     var url = cfg.api + "?action=list&key=" + encodeURIComponent(cfg.key) + "&token=board&t=" + Date.now();
-    return fetch(url).then(function (r) { return r.json(); }).then(function (r) {
+    var stop = new AbortController();
+    var stopTimer = setTimeout(function () { stop.abort(); }, POLL_TIMEOUT);
+    function finished() { clearTimeout(stopTimer); polling--; }
+    polling++;
+    return fetch(url, { signal: stop.signal }).then(function (r) { return r.json(); }).then(function (r) {
+      finished();
+      return r;
+    }, function (e) {
+      finished();
+      throw e;
+    }).then(function (r) {
       if (!r.ok) throw new Error(r.error || "error");
       taken = r.taken || {};
       lastOk = Date.now();
@@ -253,51 +266,59 @@
   }
   function clockTime(d) { return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); }
 
-  function seatCard(id, now, counts) {
-    var d = document.createElement("div");
-    var badge = SEAT_BADGES[id] ? '<span class="badge">' + SEAT_BADGES[id] + "</span>" : "";
-    var t = taken[id];
-    if (!t) {
-      d.className = "seat open";
-      d.innerHTML = '<div class="id">' + id + badge + '</div><div class="t">open</div>';
-      counts.open++;
-      return d;
-    }
-    counts.in++;
-    d.title = "Click to release " + id + " if it's stuck";
-    d.onclick = function () { askRelease(id); };
-    var since = new Date(t.since);
-    if (isPc(t)) {
-      var pcMin = Math.max(0, Math.floor((now - since) / 60000));
-      d.className = "seat pc taken-click";
-      d.innerHTML = '<div class="id">' + id + badge + '</div><div class="t">💻 ' + fmtMin(pcMin) + ' in</div><div class="s">computer exam timer</div>';
-    } else if (t.due) {
-      var due = effDue(t).due;
-      var left = Math.ceil((due - now) / 60000);
-      if (left < 0) {
-        d.className = "seat ov taken-click"; counts.over++;
-        d.innerHTML = '<div class="id">' + id + badge + '</div><div class="t">+' + fmtMin(-left) + ' over</div><div class="s">due ' + clockTime(due) + "</div>";
-      } else {
-        var warn = left <= WARN_MIN;
-        d.className = "seat taken-click " + (warn ? "wa" : "ok"); if (warn) counts.warn++;
-        d.innerHTML = '<div class="id">' + id + badge + '</div><div class="t">' + fmtMin(left) + ' left</div><div class="s">due ' + clockTime(due) + "</div>";
-      }
-    } else {
-      var inMin = Math.max(0, Math.floor((now - since) / 60000));
-      d.className = "seat el taken-click";
-      d.innerHTML = '<div class="id">' + id + badge + '</div><div class="t">' + fmtMin(inMin) + ' in</div><div class="s">since ' + clockTime(since) + "</div>";
-    }
-    return d;
+  // Each seat's card is made once and then updated in place, only when something on it changed.
+  // (Replacing the cards every second kept restarting the "over time" pulse.)
+  var cards = {};          // seat id -> { box, cls, html }
+
+  function addCard(id, grid) {
+    var box = document.createElement("div");
+    box.onclick = function () { if (taken[id]) askRelease(id); };
+    el(grid).appendChild(box);
+    cards[id] = { box: box, cls: "", html: "" };
   }
+
+  function drawCard(id, now, counts) {
+    var badge = SEAT_BADGES[id] ? '<span class="badge">' + SEAT_BADGES[id] + "</span>" : "";
+    var t = taken[id], cls, time, sub = "";
+    if (!t) {
+      cls = "open"; time = "open"; counts.open++;
+    } else {
+      counts.in++;
+      var since = new Date(t.since);
+      var inMin = Math.max(0, Math.floor((now - since) / 60000));
+      if (isPc(t)) {
+        cls = "pc"; time = "💻 " + fmtMin(inMin) + " in"; sub = "computer exam timer";
+      } else if (t.due) {
+        var due = effDue(t).due;
+        var left = Math.ceil((due - now) / 60000);
+        sub = "due " + clockTime(due);
+        if (left < 0) {
+          cls = "ov"; time = "+" + fmtMin(-left) + " over"; counts.over++;
+        } else {
+          cls = left <= WARN_MIN ? "wa" : "ok"; time = fmtMin(left) + " left";
+          if (cls === "wa") counts.warn++;
+        }
+      } else {
+        cls = "el"; time = fmtMin(inMin) + " in"; sub = "since " + clockTime(since);
+      }
+    }
+    var html = '<div class="id">' + id + badge + '</div><div class="t">' + time + "</div>" + (sub ? '<div class="s">' + sub + "</div>" : "");
+    var c = cards[id];
+    if (c.cls !== cls) {
+      c.cls = cls;
+      c.box.className = "seat " + cls + (t ? " taken-click" : "");
+      c.box.title = t ? "Click to release " + id + " if it's stuck" : "";
+    }
+    if (c.html !== html) { c.html = html; c.box.innerHTML = html; }
+  }
+
+  for (var i = 1; i <= SEATS_C; i++) addCard(i + "C", "gridC");
+  for (var j = 1; j <= SEATS_T; j++) addCard(j + "T", "gridT");
 
   function draw() {
     var now = new Date();
     var counts = { in: 0, open: 0, warn: 0, over: 0 };
-    var fc = document.createDocumentFragment(), ft = document.createDocumentFragment();
-    for (var i = 1; i <= SEATS_C; i++) fc.appendChild(seatCard(i + "C", now, counts));
-    for (var j = 1; j <= SEATS_T; j++) ft.appendChild(seatCard(j + "T", now, counts));
-    el("gridC").replaceChildren(fc);
-    el("gridT").replaceChildren(ft);
+    Object.keys(cards).forEach(function (id) { drawCard(id, now, counts); });
     if (view === "map") drawMap(now);
     el("nIn").textContent = counts.in;
     el("nOpen").textContent = counts.open;
@@ -539,7 +560,7 @@
   /* ---------------- Go ---------------- */
   if (cfg.api && cfg.key) startBoard(); else showSetup();
   setInterval(function () { if (!el("board").classList.contains("hidden")) draw(); }, 1000);          // live countdowns
-  setInterval(function () { if (!el("board").classList.contains("hidden")) poll().catch(function () {}); }, POLL_SECONDS * 1000);
+  setInterval(function () { if (!polling && !el("board").classList.contains("hidden")) poll().catch(function () {}); }, POLL_SECONDS * 1000);
 </script>
 </body>
 </html>
